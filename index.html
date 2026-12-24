@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1c1714">
+  <title>Le Corvan — cartes</title>
+  <meta name="claude:search" content="Application de cartes pour un jeu de rôle dark fantasy : chaque joueur retrouve sur son téléphone les cartes de son personnage et de son inventaire, rangées par onglets. Toucher une carte la révèle avec un retournement 3D, de la brume rouge et des braises. Le meneur de jeu parcourt tout le catalogue et donne des cartes aux joueurs.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icones/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icones/icone-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Symboles réutilisés -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="sceau" viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" stroke-width="3"/>
+        <circle cx="50" cy="50" r="39" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".7"/>
+        <!-- empreinte de corbeau : trois doigts en avant, un en arrière -->
+        <g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M50 58 L50 24"/>
+          <path d="M50 58 L30 32"/>
+          <path d="M50 58 L70 32"/>
+          <path d="M50 58 L50 78"/>
+        </g>
+        <g fill="currentColor">
+          <path d="M50 18 l-4 8 h8z"/>
+          <path d="M27 28 l1 9 l6-5z"/>
+          <path d="M73 28 l-1 9 l-6-5z"/>
+        </g>
+      </symbol>
+      <symbol id="i-loupe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></g></symbol>
+      <symbol id="i-fermer" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+      <symbol id="i-perso" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3c3 0 5 2.2 5 5.2 0 3-2.2 5.3-5 5.3s-5-2.3-5-5.3C7 5.2 9 3 12 3z"/><path d="M4 21c.6-3.8 3.9-6 8-6s7.4 2.2 8 6"/></g></symbol>
+      <symbol id="i-sac" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M5 9h14l-1.2 11H6.2z"/><path d="M9 9V6.5a3 3 0 016 0V9"/><path d="M8.5 13h7"/></g></symbol>
+      <symbol id="i-carte" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></g></symbol>
+      <symbol id="i-livre" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 5c3-1 5.5-1 8 1 2.5-2 5-2 8-1v14c-3-1-5.5-1-8 1-2.5-2-5-2-8-1z"/><path d="M12 6v14"/></g></symbol>
+      <symbol id="i-paquet" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="7" y="3" width="11" height="16" rx="1.5"/><path d="M5 6v14.5c0 .3.2.5.5.5H15"/></g></symbol>
+      <symbol id="i-gens" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.5-3 3-5 6-5s5.5 2 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14c2.5 0 4.5 1.6 5 4"/></g></symbol>
+      <symbol id="i-roue" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></g></symbol>
+    </defs>
+  </svg>
+
+  <div id="racine"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="config.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

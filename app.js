@@ -1,0 +1,1011 @@
+// =====================================================================
+//  Le Corvan — application des cartes (joueurs en présentiel + MJ)
+// =====================================================================
+const CFG = window.CORVAN_CONFIG || {};
+const DEMO = !CFG.supabaseUrl || !CFG.supabaseAnonKey;
+const RACINE = document.getElementById("racine");
+const MOUVEMENT_REDUIT = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const ONGLETS_JOUEUR = [
+  { id: "Personnage", icone: "i-perso" },
+  { id: "Inventaire", icone: "i-sac" },
+  { id: "Aventure", icone: "i-carte" },
+  { id: "Aide de jeu", icone: "i-livre" },
+];
+const ONGLETS_MJ = [
+  { id: "catalogue", libelle: "Catalogue", icone: "i-paquet" },
+  { id: "joueurs", libelle: "Joueurs", icone: "i-gens" },
+  { id: "reglages", libelle: "Réglages", icone: "i-roue" },
+];
+
+const etat = {
+  profil: null,
+  cartes: new Map(),   // id -> carte
+  faces: new Map(),    // id -> [faces]
+  main: new Map(),     // id -> {quantite, source, recu_le}     (joueur)
+  joueurs: [],         // profils (MJ)
+  mains: new Map(),    // joueurId -> Map(carteId -> quantite) (MJ)
+  reglages: {},
+  vues: new Set(),
+  onglet: "Personnage",
+  sous: "Tout",
+  recherche: "",
+  vueMJ: "catalogue",
+  filtreMJ: { onglet: "Tout", sous: "", scenario: "" },
+  limite: 150,
+};
+
+// ---------------------------------------------------------------------
+//  Utilitaires
+// ---------------------------------------------------------------------
+const $ = (sel, el = document) => el.querySelector(sel);
+const attendre = (ms) => new Promise((r) => setTimeout(r, MOUVEMENT_REDUIT ? Math.min(ms, 30) : ms));
+const echap = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const plat = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const icone = (id, cls = "") => `<svg class="${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
+const sceau = (cls = "sceau") => `<svg class="${cls}" viewBox="0 0 100 100" aria-hidden="true"><use href="#sceau"/></svg>`;
+const urlImage = (cle, taille = "c") => `${DEMO ? "demo" : CFG.imagesUrl.replace(/\/$/, "")}/${taille}/${cle}.webp`;
+const estMJ = () => etat.profil?.role === "mj";
+
+function toast(texte, duree = 3200) {
+  const t = document.getElementById("toast");
+  t.textContent = texte;
+  t.classList.add("visible");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.remove("visible"), duree);
+}
+
+function chargerVues() {
+  try { etat.vues = new Set(JSON.parse(localStorage.getItem("corvan-vues-" + etat.profil.id) || "[]")); }
+  catch { etat.vues = new Set(); }
+}
+function marquerVue(id) {
+  etat.vues.add(id);
+  try { localStorage.setItem("corvan-vues-" + etat.profil.id, JSON.stringify([...etat.vues])); } catch { /* stockage indisponible */ }
+}
+
+function indexerFaces(liste) {
+  for (const f of liste) {
+    if (!etat.faces.has(f.carte_id)) etat.faces.set(f.carte_id, []);
+    const l = etat.faces.get(f.carte_id);
+    if (!l.some((x) => x.cle === f.cle)) l.push(f);
+  }
+  for (const l of etat.faces.values()) l.sort((a, b) => a.ordre - b.ordre);
+}
+
+// Faces à montrer pour une carte (version, variante de dos)
+function facesDe(carte, { versionMJ = false } = {}) {
+  let fs = etat.faces.get(carte.id) || [];
+  if (estMJ()) {
+    const choix = fs.filter((f) => (versionMJ ? f.version === "mj" : f.version !== "mj"));
+    if (choix.length) fs = choix;
+  }
+  const variantes = [...new Set(fs.map((f) => f.dos).filter(Boolean))].sort();
+  if (variantes.length) {
+    const pref = etat.reglages["dos:" + carte.scenario] || etat.reglages["dos:defaut"] || "A";
+    const dos = variantes.includes(pref) ? pref : variantes[0];
+    fs = fs.filter((f) => !f.dos || f.dos === dos);
+  }
+  return fs;
+}
+function vignetteDe(carte) {
+  const fs = facesDe(carte);
+  return (fs.find((f) => f.face === "recto" && !f.extra) || fs[0])?.cle;
+}
+function libellePage(f) {
+  if (f.extra === "fiche A5") return "Fiche A5";
+  if (f.face.startsWith("livret")) return f.face.replace("livret", "Livret");
+  return f.face === "recto" ? "Recto" : f.face.replace("verso", "Verso");
+}
+
+// ---------------------------------------------------------------------
+//  Accès aux données : Supabase ou démonstration
+// ---------------------------------------------------------------------
+let sb = null;
+const api = DEMO ? creerApiDemo() : null;
+
+async function toutLire(table, filtre) {
+  const res = [];
+  for (let de = 0; ; de += 1000) {
+    let q = sb.from(table).select("*").range(de, de + 999);
+    if (filtre) q = filtre(q);
+    const { data, error } = await q;
+    if (error) throw error;
+    res.push(...data);
+    if (data.length < 1000) return res;
+  }
+}
+
+const donnees = {
+  async connecter(nom, mdp) {
+    if (DEMO) return api.connecter(nom);
+    const email = plat(nom).trim().replace(/[^a-z0-9._-]+/g, "-") + "@corvan.local";
+    const { error } = await sb.auth.signInWithPassword({ email, password: mdp });
+    if (error) throw new Error("Nom ou mot de passe incorrect.");
+  },
+  async profil() {
+    if (DEMO) return api.profil();
+    const { data: { user } } = await sb.auth.getUser();
+    if (!user) return null;
+    const { data, error } = await sb.from("profils").select("*").eq("id", user.id).single();
+    if (error) throw error;
+    return data;
+  },
+  async charger() {
+    if (DEMO) return api.charger();
+    const [cartes, faces, reglages] = await Promise.all([toutLire("cartes"), toutLire("faces"), toutLire("reglages")]);
+    const r = { cartes, faces, reglages };
+    if (estMJ()) {
+      [r.joueurs, r.mains] = await Promise.all([toutLire("profils"), toutLire("mains")]);
+    } else {
+      r.main = await toutLire("mains", (q) => q.eq("joueur", etat.profil.id));
+    }
+    return r;
+  },
+  async carte(id) {
+    if (DEMO) return api.carte(id);
+    const [{ data: c }, { data: f }] = await Promise.all([
+      sb.from("cartes").select("*").eq("id", id).maybeSingle(),
+      sb.from("faces").select("*").eq("carte_id", id),
+    ]);
+    return { carte: c, faces: f || [] };
+  },
+  async scanner(id) {
+    if (DEMO) return api.scanner(id);
+    const { data, error } = await sb.rpc("scanner_carte", { p_carte: id });
+    if (error) throw error;
+    return data;
+  },
+  async donner(joueur, carte, delta) {
+    if (DEMO) return api.donner(joueur, carte, delta);
+    const { data, error } = await sb.rpc("donner_carte", { p_joueur: joueur, p_carte: carte, p_delta: delta });
+    if (error) throw error;
+    return data;
+  },
+  async majProfil(id, champs) {
+    if (DEMO) return api.majProfil(id, champs);
+    const { error } = await sb.from("profils").update(champs).eq("id", id);
+    if (error) throw error;
+  },
+  async reglage(cle, valeur) {
+    if (DEMO) { etat.reglages[cle] = valeur; return; }
+    const { error } = await sb.from("reglages").upsert({ cle, valeur });
+    if (error) throw error;
+  },
+  async motDePasse(mdp) {
+    if (DEMO) return;
+    const { error } = await sb.auth.updateUser({ password: mdp });
+    if (error) throw error;
+  },
+  async deconnexion() {
+    if (DEMO) return api.deconnexion();
+    await sb.auth.signOut();
+  },
+  abonner(rappel) {
+    if (DEMO) return api.abonner(rappel);
+    const filtre = estMJ() ? {} : { filter: `joueur=eq.${etat.profil.id}` };
+    sb.channel("mains-" + etat.profil.id)
+      .on("postgres_changes", { event: "*", schema: "public", table: "mains", ...filtre }, (p) => rappel(p.eventType, p.new, p.old))
+      .subscribe();
+  },
+  async importer(cat, progression) {
+    const morceaux = (l, n) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, i * n + n));
+    const cartes = cat.cartes.map((c) => ({ ...c, maj_le: new Date().toISOString() }));
+    const faces = cat.faces.map(({ carte_id, cle, version, pour_joueur, dos, face, extra, largeur, hauteur, ordre }) =>
+      ({ carte_id, cle, version, pour_joueur, dos, face, extra, largeur, hauteur, ordre }));
+    const total = cartes.length + faces.length;
+    let fait = 0;
+    if (DEMO) { progression(1); return { cartes: cartes.length, faces: faces.length }; }
+    for (const m of morceaux(cartes, 500)) {
+      const { error } = await sb.from("cartes").upsert(m);
+      if (error) throw error;
+      progression((fait += m.length) / total);
+    }
+    const { error: e1 } = await sb.from("faces").delete().gte("id", 0);
+    if (e1) throw e1;
+    for (const m of morceaux(faces, 1000)) {
+      const { error } = await sb.from("faces").insert(m);
+      if (error) throw error;
+      progression((fait += m.length) / total);
+    }
+    return { cartes: cartes.length, faces: faces.length };
+  },
+};
+
+// ---------------------------------------------------------------------
+//  Démarrage
+// ---------------------------------------------------------------------
+(async function demarrer() {
+  const params = new URLSearchParams(location.search);
+  const scan = params.get("c");
+  if (scan) {
+    try { sessionStorage.setItem("corvan-scan", scan); } catch { /* */ }
+    history.replaceState(null, "", location.pathname);
+  }
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+  if (!DEMO) {
+    const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
+    sb = createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true } });
+    const { data: { session } } = await sb.auth.getSession();
+    if (session) return entrer();
+  }
+  afficherConnexion();
+})();
+
+function afficherConnexion(message = "") {
+  RACINE.innerHTML = `
+    <div class="connexion">
+      <form id="form-connexion" novalidate>
+        ${sceau()}
+        <h1>Le Corvan</h1>
+        <p class="sous-titre">Les cartes de ta compagnie</p>
+        ${DEMO ? `
+          <p class="erreur" style="color:var(--parchemin-2)">Démonstration : le site n'est pas encore relié à Supabase.</p>
+          <button class="bouton" type="button" data-demo="joueur">Essayer en joueur</button>
+          <button class="bouton discret" type="button" data-demo="mj">Essayer en MJ</button>
+        ` : `
+          <div class="champ"><label for="nom">Nom</label><input id="nom" autocomplete="username" autocapitalize="none" required></div>
+          <div class="champ"><label for="mdp">Mot de passe</label><input id="mdp" type="password" autocomplete="current-password" required></div>
+          <p class="erreur" id="erreur">${echap(message)}</p>
+          <button class="bouton" type="submit">Entrer</button>
+        `}
+      </form>
+    </div>`;
+  const form = $("#form-connexion");
+  form.querySelectorAll("[data-demo]").forEach((b) => b.addEventListener("click", async () => {
+    await donnees.connecter(b.dataset.demo);
+    entrer();
+  }));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const bouton = form.querySelector("button[type=submit]");
+    bouton.disabled = true;
+    try {
+      await donnees.connecter($("#nom").value, $("#mdp").value);
+      await entrer();
+    } catch (err) {
+      $("#erreur").textContent = err.message || "Connexion impossible. Vérifie ta connexion internet.";
+      bouton.disabled = false;
+    }
+  });
+}
+
+async function entrer() {
+  RACINE.innerHTML = `<div class="connexion">${sceau()}</div>`;
+  try {
+    etat.profil = await donnees.profil();
+    if (!etat.profil) return afficherConnexion("Ce compte n'a pas de profil. Demande au MJ de le vérifier.");
+    chargerVues();
+    const d = await donnees.charger();
+    etat.cartes = new Map(d.cartes.map((c) => [c.id, c]));
+    etat.faces = new Map();
+    indexerFaces(d.faces);
+    etat.reglages = Object.fromEntries((d.reglages || []).map((r) => [r.cle, r.valeur]));
+    if (estMJ()) {
+      etat.joueurs = d.joueurs.filter((j) => j.role !== "mj").sort((a, b) => a.nom.localeCompare(b.nom));
+      etat.mains = new Map(etat.joueurs.map((j) => [j.id, new Map()]));
+      for (const m of d.mains) etat.mains.get(m.joueur)?.set(m.carte_id, m.quantite);
+    } else {
+      etat.main = new Map(d.main.map((m) => [m.carte_id, m]));
+      const premier = ONGLETS_JOUEUR.find((o) => cartesOnglet(o.id).length);
+      etat.onglet = premier?.id || "Aide de jeu";
+    }
+    donnees.abonner(surChangement);
+    rendre();
+    traiterScanEnAttente();
+  } catch (err) {
+    console.error(err);
+    afficherConnexion("Impossible de charger les cartes. Réessaie dans un instant.");
+  }
+}
+
+async function traiterScanEnAttente() {
+  let id = null;
+  try { id = sessionStorage.getItem("corvan-scan"); sessionStorage.removeItem("corvan-scan"); } catch { /* */ }
+  if (id) await scanner(id);
+}
+
+async function scanner(id) {
+  let res;
+  try { res = await donnees.scanner(id); } catch { return toast("Le scan n'a pas abouti. Vérifie ta connexion internet."); }
+  if (res === "inconnue") return toast("Cette puce ne correspond à aucune carte.");
+  if (res === "groupe_foundry") return toast("Ton personnage est suivi par Foundry : tes cartes arrivent toutes seules.");
+  if (res === "ajoutee" || res === "deja") {
+    if (!etat.cartes.has(id) || !etat.faces.has(id)) await recupererCarte(id);
+    if (res === "ajoutee") etat.main.set(id, { quantite: 1, source: "nfc", recu_le: new Date().toISOString() });
+  }
+  const carte = etat.cartes.get(id);
+  if (!carte) return;
+  if (!estMJ()) { etat.onglet = carte.acces === "aide" ? "Aide de jeu" : carte.onglet; etat.sous = "Tout"; }
+  rendre();
+  ouvrirCarte(id, {
+    mode: res === "ajoutee" ? "drame" : "doux",
+    annonce: res === "ajoutee" ? "Nouvelle carte" : res === "deja" ? "Déjà dans ta main" : "",
+  });
+}
+
+async function recupererCarte(id) {
+  const { carte, faces } = await donnees.carte(id);
+  if (carte) etat.cartes.set(id, carte);
+  indexerFaces(faces);
+}
+
+async function surChangement(type, nouveau, ancien) {
+  if (estMJ()) {
+    const m = etat.mains.get((nouveau || ancien)?.joueur);
+    if (!m) return;
+    if (type === "DELETE") m.delete(ancien.carte_id);
+    else {
+      const avant = m.get(nouveau.carte_id) || 0;
+      m.set(nouveau.carte_id, nouveau.quantite);
+      if (nouveau.source === "nfc" && !avant) {
+        const j = etat.joueurs.find((x) => x.id === nouveau.joueur);
+        toast(`${j?.personnage || j?.nom} a scanné « ${etat.cartes.get(nouveau.carte_id)?.nom ?? "une carte"} »`);
+      }
+    }
+    if (etat.vueMJ === "joueurs") rendreContenu();
+    return;
+  }
+  if (type === "DELETE") {
+    const c = etat.cartes.get(ancien.carte_id);
+    etat.main.delete(ancien.carte_id);
+    rendre();
+    return toast(`« ${c?.nom ?? "Une carte"} » a quitté ta main.`);
+  }
+  const deja = etat.main.get(nouveau.carte_id);
+  if (!etat.faces.has(nouveau.carte_id) || !etat.cartes.has(nouveau.carte_id)) await recupererCarte(nouveau.carte_id);
+  etat.main.set(nouveau.carte_id, nouveau);
+  rendre();
+  if (nouveau.source === "nfc") return; // déjà révélée sur cet appareil
+  if (!deja) ouvrirCarte(nouveau.carte_id, { mode: "drame", annonce: "Le MJ te confie une carte" });
+  else if (nouveau.quantite > deja.quantite) toast(`Tu reçois un exemplaire de plus : « ${etat.cartes.get(nouveau.carte_id)?.nom} ».`);
+}
+
+// ---------------------------------------------------------------------
+//  Rendu général
+// ---------------------------------------------------------------------
+function cartesOnglet(onglet) {
+  const res = [];
+  for (const c of etat.cartes.values()) {
+    const enMain = etat.main.has(c.id);
+    if (onglet === "Aide de jeu" ? c.acces === "aide" || (enMain && c.onglet === onglet) : enMain && c.onglet === onglet) res.push(c);
+  }
+  return res.sort((a, b) => a.ordre - b.ordre);
+}
+const estNouvelle = (c) => !estMJ() && etat.main.has(c.id) && !etat.vues.has(c.id);
+
+function rendre() {
+  const nom = etat.profil.personnage || etat.profil.nom;
+  const nav = estMJ()
+    ? ONGLETS_MJ.map((o) => `<button data-nav="${o.id}" ${etat.vueMJ === o.id ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.libelle}</span></button>`).join("")
+    : ONGLETS_JOUEUR.map((o) => {
+      const n = cartesOnglet(o.id).filter(estNouvelle).length;
+      return `<button data-nav="${o.id}" ${etat.onglet === o.id ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.id}</span>${n ? `<span class="pastille" aria-label="${n} nouvelles">${n}</span>` : ""}</button>`;
+    }).join("");
+  RACINE.innerHTML = `
+    ${DEMO ? `<div class="bandeau-demo">${estMJ() ? "Démonstration MJ : les modifications ne sont pas enregistrées." : "Démonstration :"}
+      ${estMJ() ? "" : `<button class="lien" id="demo-scan">Simuler un scan NFC</button><button class="lien" id="demo-don">Simuler un don du MJ</button>`}</div>` : ""}
+    <div class="app">
+      <header class="entete">
+        <div class="entete-ligne">${sceau()}<h1>Le Corvan</h1><button class="qui" id="menu">${echap(nom)}${estMJ() ? " · MJ" : ""}</button></div>
+        <div id="outils"></div>
+      </header>
+      <main id="contenu"></main>
+      <nav class="nav" aria-label="Sections">${nav}</nav>
+    </div>`;
+  RACINE.querySelectorAll("[data-nav]").forEach((b) => b.addEventListener("click", () => {
+    if (estMJ()) etat.vueMJ = b.dataset.nav; else { etat.onglet = b.dataset.nav; etat.sous = "Tout"; }
+    etat.limite = 150;
+    rendre();
+    scrollTo({ top: 0 });
+  }));
+  $("#menu").addEventListener("click", ouvrirMenu);
+  $("#demo-scan")?.addEventListener("click", () => scanner(api.prochaineCarte("nfc")));
+  $("#demo-don")?.addEventListener("click", () => api.donSimule());
+  rendreOutils();
+  rendreContenu();
+}
+
+function rendreOutils() {
+  const o = $("#outils");
+  if (estMJ() && etat.vueMJ !== "catalogue") { o.innerHTML = ""; return; }
+  o.innerHTML = `<div class="recherche">${icone("i-loupe")}<input id="cherche" type="search" placeholder="Chercher une carte" value="${echap(etat.recherche)}" aria-label="Chercher une carte"></div><div id="filtres"></div>`;
+  $("#cherche").addEventListener("input", (e) => { etat.recherche = e.target.value; etat.limite = 150; rendreFiltres(); rendreContenu(); });
+  rendreFiltres();
+}
+
+function filtrerRecherche(liste) {
+  const q = plat(etat.recherche).trim();
+  return q ? liste.filter((c) => plat(c.nom).includes(q) || plat(c.sous_onglet).includes(q) || plat(c.scenario).includes(q)) : liste;
+}
+
+function rendreFiltres() {
+  const zone = $("#filtres");
+  if (!zone) return;
+  if (estMJ()) {
+    const toutes = [...etat.cartes.values()];
+    const f = etat.filtreMJ;
+    const dansOnglet = toutes.filter((c) => f.onglet === "Tout" || c.onglet === f.onglet);
+    const sous = [...new Set(dansOnglet.map((c) => c.sous_onglet).filter(Boolean))].sort();
+    const scen = [...new Set(toutes.map((c) => c.scenario).filter(Boolean))].sort();
+    zone.innerHTML = `
+      <div class="filtres">${["Tout", ...ONGLETS_JOUEUR.map((x) => x.id)].map((x) =>
+        `<button class="puce" data-o="${x}" aria-pressed="${f.onglet === x}">${x}</button>`).join("")}</div>
+      <div class="filtres-mj">
+        <select id="f-sous" aria-label="Sous-catégorie"><option value="">Toutes les catégories</option>${sous.map((s) => `<option ${s === f.sous ? "selected" : ""}>${echap(s)}</option>`).join("")}</select>
+        <select id="f-scen" aria-label="Scénario"><option value="">Tous les scénarios</option>${scen.map((s) => `<option ${s === f.scenario ? "selected" : ""}>${echap(s)}</option>`).join("")}</select>
+      </div>`;
+    zone.querySelectorAll("[data-o]").forEach((b) => b.addEventListener("click", () => { f.onglet = b.dataset.o; f.sous = ""; etat.limite = 150; rendreFiltres(); rendreContenu(); }));
+    $("#f-sous").addEventListener("change", (e) => { f.sous = e.target.value; etat.limite = 150; rendreContenu(); });
+    $("#f-scen").addEventListener("change", (e) => { f.scenario = e.target.value; etat.limite = 150; rendreContenu(); });
+    return;
+  }
+  const liste = filtrerRecherche(cartesOnglet(etat.onglet));
+  const compte = new Map();
+  for (const c of liste) compte.set(c.sous_onglet || "Divers", (compte.get(c.sous_onglet || "Divers") || 0) + 1);
+  if (compte.size < 2) { zone.innerHTML = ""; return; }
+  zone.innerHTML = `<div class="filtres" role="group" aria-label="Catégories">
+    <button class="puce" data-s="Tout" aria-pressed="${etat.sous === "Tout"}">Tout<span class="n">${liste.length}</span></button>
+    ${[...compte].map(([s, n]) => `<button class="puce" data-s="${echap(s)}" aria-pressed="${etat.sous === s}">${echap(s.replace(/^Règles · /, ""))}<span class="n">${n}</span></button>`).join("")}
+  </div>`;
+  zone.querySelectorAll("[data-s]").forEach((b) => b.addEventListener("click", () => { etat.sous = b.dataset.s; rendreFiltres(); rendreContenu(); }));
+}
+
+function vignette(c, { qte } = {}) {
+  const nouvelle = estNouvelle(c);
+  const cle = vignetteDe(c);
+  const image = nouvelle
+    ? (c.dos_commun ? `<img src="${urlImage(c.dos_commun, "t")}" alt="" loading="lazy">` : `<div class="dos-corvan">${sceau("")}</div>`)
+    : cle ? `<img src="${urlImage(cle, "t")}" alt="" loading="lazy" decoding="async">` : `<div class="dos-corvan">${sceau("")}</div>`;
+  return `<button class="vignette${nouvelle ? " nouvelle" : ""}" data-carte="${c.id}">
+    <span class="cadre">${image}${qte > 1 ? `<span class="qte">×${qte}</span>` : ""}</span>
+    <span class="nom">${nouvelle ? "Carte non révélée" : echap(c.nom)}</span>
+  </button>`;
+}
+
+function brancherVignettes(zone) {
+  zone.querySelectorAll("[data-carte]").forEach((b) => b.addEventListener("click", () => {
+    const id = b.dataset.carte;
+    ouvrirCarte(id, { mode: estNouvelle(etat.cartes.get(id)) ? "drame" : "doux" });
+  }));
+}
+
+function rendreContenu() {
+  const zone = $("#contenu");
+  if (!zone) return;
+  if (estMJ()) {
+    if (etat.vueMJ === "joueurs") return rendreJoueurs(zone);
+    if (etat.vueMJ === "reglages") return rendreReglages(zone);
+    return rendreCatalogue(zone);
+  }
+  let liste = filtrerRecherche(cartesOnglet(etat.onglet));
+  if (!liste.length) {
+    zone.innerHTML = etat.recherche
+      ? `<p class="vide"><strong>Aucune carte trouvée</strong>Essaie un autre mot.</p>`
+      : `<p class="vide"><strong>Rien ici pour l'instant</strong>Scanne la puce d'une carte avec ton téléphone, ou attends que le MJ t'en confie une.</p>`;
+    return;
+  }
+  if (etat.sous !== "Tout") liste = liste.filter((c) => (c.sous_onglet || "Divers") === etat.sous);
+  const groupes = new Map();
+  for (const c of liste) {
+    const g = etat.onglet === "Aventure" && c.scenario ? `${c.scenario} — ${c.sous_onglet}` : (c.sous_onglet || "Divers");
+    if (!groupes.has(g)) groupes.set(g, []);
+    groupes.get(g).push(c);
+  }
+  zone.innerHTML = [...groupes].map(([g, cs]) =>
+    `${groupes.size > 1 ? `<h2 class="groupe-titre">${echap(g.replace(/^Règles · /, "Règles : "))}</h2>` : ""}
+     <div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`).join("");
+  brancherVignettes(zone);
+}
+
+// ---------------------------------------------------------------------
+//  Vue d'une carte : reveal, inclinaison 3D, pages
+// ---------------------------------------------------------------------
+let vueOuverte = null;
+
+async function ouvrirCarte(id, { mode = "doux", annonce = "" } = {}) {
+  const carte = etat.cartes.get(id);
+  if (!carte) return;
+  fermerCarte(true);
+  const v = { carte, versionMJ: false, page: 0, faces: facesDe(carte) };
+  vueOuverte = v;
+  const voile = document.createElement("div");
+  voile.className = "voile";
+  voile.setAttribute("role", "dialog");
+  voile.setAttribute("aria-modal", "true");
+  voile.setAttribute("aria-label", carte.nom);
+  const dos = carte.dos_commun ? `<img src="${urlImage(carte.dos_commun)}" alt="">` : `<div class="dos-corvan">${sceau("")}</div>`;
+  voile.innerHTML = `
+    <div class="brume" aria-hidden="true"><span></span><span></span><span></span></div>
+    <canvas class="braises" aria-hidden="true"></canvas>
+    <button class="fermer" aria-label="Fermer">${icone("i-fermer")}</button>
+    <div class="colonne-vue">
+      <div class="scene">
+        <div class="lueur"></div>
+        <div class="inclinaison">
+          <div class="carte3d">
+            <div class="face dos">${dos}</div>
+            <div class="face devant"><img alt=""></div>
+          </div>
+          <div class="reflet"></div>
+        </div>
+      </div>
+      <div class="legende">
+        ${annonce ? `<p class="annonce">${echap(annonce)}</p>` : ""}
+        <h2>${echap(carte.nom)}</h2>
+        <p class="meta">${echap([carte.sous_onglet?.replace(/^Règles · /, "Règles : "), carte.scenario].filter(Boolean).join(", "))}</p>
+        <div class="pages"></div>
+      </div>
+      <div class="actions-carte"></div>
+      ${estMJ() ? `<div class="panneau-mj"></div>` : ""}
+    </div>`;
+  document.body.appendChild(voile);
+  document.body.style.overflow = "hidden";
+  v.voile = voile;
+  const ratio = v.faces[0]?.largeur && v.faces[0]?.hauteur ? v.faces[0].largeur / v.faces[0].hauteur : 0.6;
+  voile.style.setProperty("--ratio-carte", ratio.toFixed(3));
+
+  voile.querySelector(".fermer").addEventListener("click", () => fermerCarte());
+  voile.addEventListener("click", (e) => { if (e.target === voile || e.target.classList.contains("colonne-vue")) fermerCarte(); });
+  document.addEventListener("keydown", toucheVue);
+  brancherInclinaison(v);
+
+  const img = voile.querySelector(".devant img");
+  await afficherPage(v, 0, false);
+  try { await img.decode(); } catch { /* l'image s'affichera quand elle sera prête */ }
+
+  requestAnimationFrame(() => voile.classList.add("ouvert"));
+  const scene = voile.querySelector(".scene");
+  const carte3d = voile.querySelector(".carte3d");
+  scene.classList.add("monte");
+  await attendre(mode === "drame" ? 600 : 380);
+  if (vueOuverte !== v) return;
+  if (mode === "drame") {
+    voile.classList.add("intense");
+    scene.classList.add("tremble");
+    await attendre(560);
+    scene.classList.remove("tremble");
+  }
+  carte3d.classList.add("face-visible");
+  scene.classList.add("eclat");
+  if (mode === "drame" && !MOUVEMENT_REDUIT) setTimeout(() => braises(voile.querySelector("canvas.braises"), scene), 260);
+  await attendre(520);
+  scene.classList.remove("eclat", "monte");
+  voile.classList.remove("intense");
+  voile.querySelector(".legende").classList.add("visible");
+  if (!estMJ() && etat.main.has(id) && !etat.vues.has(id)) { marquerVue(id); rendre(); }
+  if (estMJ()) rendrePanneauMJ(v);
+  voile.querySelector(".fermer").focus({ preventScroll: true });
+}
+
+function toucheVue(e) {
+  if (!vueOuverte) return;
+  if (e.key === "Escape") fermerCarte();
+  if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); pageSuivante(vueOuverte, 1); }
+  if (e.key === "ArrowLeft") pageSuivante(vueOuverte, -1);
+}
+
+function fermerCarte(immediat = false) {
+  const v = vueOuverte;
+  if (!v) return;
+  vueOuverte = null;
+  document.removeEventListener("keydown", toucheVue);
+  document.body.style.overflow = "";
+  if (immediat) return v.voile.remove();
+  v.voile.classList.remove("ouvert");
+  setTimeout(() => v.voile.remove(), 260);
+}
+
+async function afficherPage(v, n, anime = true) {
+  const fs = v.faces;
+  if (!fs.length) return;
+  v.page = (n + fs.length) % fs.length;
+  const img = v.voile.querySelector(".devant img");
+  const carte3d = v.voile.querySelector(".carte3d");
+  const src = urlImage(fs[v.page].cle);
+  if (anime && !MOUVEMENT_REDUIT) {
+    const pre = new Image();
+    pre.src = src;
+    await Promise.race([pre.decode().catch(() => {}), attendre(800)]);
+    await carte3d.animate([{ transform: "rotateY(180deg)" }, { transform: "rotateY(270deg)" }], { duration: 170, easing: "ease-in" }).finished;
+    img.src = src;
+    await carte3d.animate([{ transform: "rotateY(90deg)" }, { transform: "rotateY(180deg)" }], { duration: 230, easing: "cubic-bezier(.2,1.4,.5,1)" }).finished;
+  } else {
+    img.src = src;
+  }
+  img.alt = `${v.carte.nom}, ${libellePage(fs[v.page]).toLowerCase()}`;
+  const pages = v.voile.querySelector(".pages");
+  pages.innerHTML = fs.length > 1 ? fs.map((f, i) => `<button aria-label="${libellePage(f)}" aria-current="${i === v.page}" data-p="${i}"></button>`).join("") : "";
+  pages.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", () => afficherPage(v, +b.dataset.p)));
+  const actions = v.voile.querySelector(".actions-carte");
+  actions.innerHTML = fs.length > 1
+    ? `<button class="bouton discret" id="tourner">${fs.length === 2 ? (v.page === 0 ? "Voir le verso" : "Voir le recto") : `${libellePage(fs[(v.page + 1) % fs.length])}`}</button>`
+    : "";
+  $("#tourner", actions)?.addEventListener("click", () => pageSuivante(v, 1));
+}
+const pageSuivante = (v, d) => v.faces.length > 1 && afficherPage(v, v.page + d);
+
+function brancherInclinaison(v) {
+  const scene = v.voile.querySelector(".scene");
+  const incl = v.voile.querySelector(".inclinaison");
+  let appui = null;
+  const appliquer = (e) => {
+    const r = scene.getBoundingClientRect();
+    const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    incl.style.setProperty("--rx", `${((0.5 - y) * 18).toFixed(2)}deg`);
+    incl.style.setProperty("--ry", `${((x - 0.5) * 22).toFixed(2)}deg`);
+    incl.style.setProperty("--gx", `${(x * 100).toFixed(1)}%`);
+    incl.style.setProperty("--gy", `${(y * 100).toFixed(1)}%`);
+    incl.style.setProperty("--go", "0.9");
+  };
+  const repos = () => {
+    scene.classList.remove("suivi");
+    incl.style.setProperty("--rx", "0deg");
+    incl.style.setProperty("--ry", "0deg");
+    incl.style.setProperty("--go", "0");
+  };
+  scene.addEventListener("pointerdown", (e) => {
+    appui = { x: e.clientX, y: e.clientY, t: performance.now(), bouge: false };
+    scene.setPointerCapture(e.pointerId);
+    if (!MOUVEMENT_REDUIT) { scene.classList.add("suivi"); appliquer(e); }
+  });
+  scene.addEventListener("pointermove", (e) => {
+    if (appui && Math.hypot(e.clientX - appui.x, e.clientY - appui.y) > 8) appui.bouge = true;
+    if (MOUVEMENT_REDUIT) return;
+    if (appui || e.pointerType === "mouse") { scene.classList.add("suivi"); appliquer(e); }
+  });
+  const fin = (e) => {
+    if (appui && !appui.bouge && performance.now() - appui.t < 400 && e.type === "pointerup") pageSuivante(v, 1);
+    appui = null;
+    if (e.pointerType !== "mouse" || e.type === "pointerleave") repos();
+  };
+  scene.addEventListener("pointerup", fin);
+  scene.addEventListener("pointercancel", fin);
+  scene.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") repos(); });
+}
+
+// Gerbe de braises au moment où la carte se retourne
+function braises(canvas, scene) {
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  canvas.width = innerWidth * dpr;
+  canvas.height = innerHeight * dpr;
+  canvas.style.width = innerWidth + "px";
+  canvas.style.height = innerHeight + "px";
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpr, dpr);
+  const r = scene.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  // les braises jaillissent des bords de la carte, vers l'extérieur, puis montent
+  const parts = Array.from({ length: 110 }, () => {
+    const s = Math.random() * 2 * (r.width + r.height);
+    let x, y;
+    if (s < r.width) { x = r.left + s; y = r.top; }
+    else if (s < r.width + r.height) { x = r.right; y = r.top + s - r.width; }
+    else if (s < 2 * r.width + r.height) { x = r.right - (s - r.width - r.height); y = r.bottom; }
+    else { x = r.left; y = r.bottom - (s - 2 * r.width - r.height); }
+    const a = Math.atan2(y - cy, x - cx) + (Math.random() - 0.5) * 0.9;
+    const v = 1 + Math.random() * 4.5;
+    return { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1.5, vie: -Math.random() * 12, max: 45 + Math.random() * 60, t: 0.8 + Math.random() * 2.2 };
+  });
+  (function image() {
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    let vivantes = 0;
+    for (const p of parts) {
+      if (p.vie > p.max) continue;
+      vivantes++;
+      p.vie++;
+      if (p.vie < 0) continue;
+      p.x += p.vx; p.y += p.vy;
+      p.vx *= 0.96; p.vy = p.vy * 0.96 - 0.06;
+      const k = 1 - p.vie / p.max;
+      ctx.globalAlpha = k;
+      ctx.fillStyle = k > 0.6 ? "#ffd08a" : k > 0.3 ? "#ff7a3a" : "#c0322a";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.t * (0.4 + k), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (vivantes && canvas.isConnected) requestAnimationFrame(image);
+    else ctx.clearRect(0, 0, innerWidth, innerHeight);
+  })();
+}
+
+// ---------------------------------------------------------------------
+//  Menu du compte
+// ---------------------------------------------------------------------
+function ouvrirMenu() {
+  const f = document.createElement("div");
+  f.className = "feuille";
+  f.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="titre-menu">
+    <h2 id="titre-menu">${echap(etat.profil.personnage || etat.profil.nom)}</h2>
+    <p>Connecté en tant que ${echap(etat.profil.nom)}${estMJ() ? " (MJ)" : etat.profil.groupe === "foundry" ? ", groupe Foundry" : ", groupe présentiel"}.</p>
+    ${DEMO ? "" : `<div class="champ"><label for="nouveau-mdp">Nouveau mot de passe</label><input id="nouveau-mdp" type="password" autocomplete="new-password" minlength="6"></div>
+    <button class="bouton discret" id="changer-mdp">Changer le mot de passe</button>`}
+    <button class="bouton" id="sortir">${DEMO ? "Quitter la démonstration" : "Se déconnecter"}</button>
+    <button class="bouton discret" id="annuler">Fermer</button>
+  </div>`;
+  document.body.appendChild(f);
+  const fermer = () => f.remove();
+  f.addEventListener("click", (e) => { if (e.target === f) fermer(); });
+  $("#annuler", f).addEventListener("click", fermer);
+  $("#sortir", f).addEventListener("click", async () => { await donnees.deconnexion(); fermer(); location.reload(); });
+  $("#changer-mdp", f)?.addEventListener("click", async () => {
+    const mdp = $("#nouveau-mdp", f).value;
+    if (mdp.length < 6) return toast("Le mot de passe doit faire au moins 6 caractères.");
+    try { await donnees.motDePasse(mdp); toast("Mot de passe changé."); fermer(); }
+    catch { toast("Le mot de passe n'a pas pu être changé."); }
+  });
+}
+
+// ---------------------------------------------------------------------
+//  Écrans du MJ
+// ---------------------------------------------------------------------
+function cartesCatalogue() {
+  const f = etat.filtreMJ;
+  let l = [...etat.cartes.values()].filter((c) =>
+    (f.onglet === "Tout" || c.onglet === f.onglet) && (!f.sous || c.sous_onglet === f.sous) && (!f.scenario || c.scenario === f.scenario));
+  return filtrerRecherche(l).sort((a, b) => a.ordre - b.ordre);
+}
+
+function rendreCatalogue(zone) {
+  const liste = cartesCatalogue();
+  const f = etat.filtreMJ;
+  const groupeDonnable = (f.sous || f.scenario) && liste.length > 1 && liste.length <= 300;
+  zone.innerHTML = `
+    <p class="groupe-titre">${liste.length} carte${liste.length > 1 ? "s" : ""}
+      ${groupeDonnable ? ` — <button class="lien" id="donner-groupe">donner ces ${liste.length} cartes à un joueur</button>` : ""}</p>
+    ${liste.length ? `<div class="grille">${liste.slice(0, etat.limite).map((c) => vignette(c)).join("")}</div>` : `<p class="vide"><strong>Aucune carte</strong>Change les filtres ou la recherche.</p>`}
+    ${liste.length > etat.limite ? `<button class="bouton discret plus" id="plus">Afficher plus (${liste.length - etat.limite} restantes)</button>` : ""}`;
+  brancherVignettes(zone);
+  $("#plus", zone)?.addEventListener("click", () => { etat.limite += 300; rendreContenu(); });
+  $("#donner-groupe", zone)?.addEventListener("click", () => choisirJoueur(`Donner ${liste.length} cartes`, async (j) => {
+    for (const c of liste) {
+      if (!etat.mains.get(j.id)?.has(c.id)) { await donnees.donner(j.id, c.id, 1); etat.mains.get(j.id).set(c.id, 1); }
+    }
+    toast(`${liste.length} cartes données à ${j.personnage || j.nom}.`);
+  }));
+}
+
+function choisirJoueur(titre, action) {
+  if (!etat.joueurs.length) return toast("Aucun joueur pour l'instant. Crée d'abord les comptes (voir Réglages).");
+  const f = document.createElement("div");
+  f.className = "feuille";
+  f.innerHTML = `<div role="dialog" aria-modal="true"><h2>${echap(titre)}</h2>
+    ${etat.joueurs.map((j) => `<button class="bouton discret" data-j="${j.id}">${echap(j.personnage ? `${j.personnage} (${j.nom})` : j.nom)}</button>`).join("")}
+    <button class="bouton discret" id="annuler">Annuler</button></div>`;
+  document.body.appendChild(f);
+  f.addEventListener("click", (e) => { if (e.target === f) f.remove(); });
+  $("#annuler", f).addEventListener("click", () => f.remove());
+  f.querySelectorAll("[data-j]").forEach((b) => b.addEventListener("click", async () => {
+    f.remove();
+    try { await action(etat.joueurs.find((j) => j.id === b.dataset.j)); } catch (e) { console.error(e); toast("L'opération a échoué."); }
+  }));
+}
+
+function rendrePanneauMJ(v) {
+  const p = v.voile.querySelector(".panneau-mj");
+  if (!p) return;
+  const c = v.carte;
+  const detenteurs = etat.joueurs.filter((j) => etat.mains.get(j.id)?.has(c.id));
+  const variantes = [...new Set((etat.faces.get(c.id) || []).map((f) => f.dos).filter(Boolean))].sort();
+  const lien = `${location.origin}${location.pathname}?c=${c.id}`;
+  p.innerHTML = `
+    ${c.a_version_mj ? `<div class="ligne"><span>Version</span><span class="bascule">
+      <button data-v="0" aria-pressed="${!v.versionMJ}">Joueurs</button><button data-v="1" aria-pressed="${v.versionMJ}">MJ</button></span></div>` : ""}
+    ${variantes.length > 1 && c.scenario ? `<div class="ligne"><label for="dos-scen">Dos des cartes de ${echap(c.scenario)}</label>
+      <select id="dos-scen">${variantes.map((d) => `<option ${d === (etat.reglages["dos:" + c.scenario] || "A") ? "selected" : ""}>${d}</option>`).join("")}</select></div>` : ""}
+    <div class="ligne">
+      <select id="don-joueur" aria-label="Joueur"><option value="">Donner à…</option>${etat.joueurs.map((j) => `<option value="${j.id}">${echap(j.personnage || j.nom)}</option>`).join("")}</select>
+      <button class="bouton" id="donner">Donner</button>
+    </div>
+    <div class="detenteurs">${detenteurs.length ? `Dans la main de : ${detenteurs.map((j) =>
+      `${echap(j.personnage || j.nom)} ×${etat.mains.get(j.id).get(c.id)} <button class="lien" data-retirer="${j.id}">retirer</button>`).join(" · ")}` : "Aucun joueur ne l'a."}</div>
+    ${c.acces === "aide" ? `<p class="detenteurs">Aide de jeu : tous les joueurs la voient déjà.</p>` : ""}
+    <div class="ligne"><input id="lien-puce" value="${lien}" readonly aria-label="Lien à écrire sur la puce" style="flex:1;min-width:0">
+      <button class="bouton discret" id="copier">Copier</button>
+      ${"NDEFReader" in window ? `<button class="bouton discret" id="ecrire-puce">Écrire sur une puce</button>` : ""}</div>`;
+  p.querySelectorAll("[data-v]").forEach((b) => b.addEventListener("click", () => {
+    v.versionMJ = b.dataset.v === "1";
+    v.faces = facesDe(c, { versionMJ: v.versionMJ });
+    afficherPage(v, 0);
+    rendrePanneauMJ(v);
+  }));
+  $("#dos-scen", p)?.addEventListener("change", async (e) => {
+    await donnees.reglage("dos:" + c.scenario, e.target.value);
+    v.faces = facesDe(c, { versionMJ: v.versionMJ });
+    afficherPage(v, 0);
+    toast(`Dos ${e.target.value} utilisé pour ${c.scenario}.`);
+  });
+  $("#donner", p).addEventListener("click", async () => {
+    const id = $("#don-joueur", p).value;
+    if (!id) return toast("Choisis d'abord un joueur.");
+    try {
+      const q = await donnees.donner(id, c.id, 1);
+      etat.mains.get(id).set(c.id, q);
+      const j = etat.joueurs.find((x) => x.id === id);
+      toast(`« ${c.nom} » donnée à ${j.personnage || j.nom}.`);
+      rendrePanneauMJ(v);
+    } catch { toast("La carte n'a pas pu être donnée."); }
+  });
+  p.querySelectorAll("[data-retirer]").forEach((b) => b.addEventListener("click", async () => {
+    const q = await donnees.donner(b.dataset.retirer, c.id, -1);
+    if (q) etat.mains.get(b.dataset.retirer).set(c.id, q); else etat.mains.get(b.dataset.retirer).delete(c.id);
+    rendrePanneauMJ(v);
+  }));
+  $("#copier", p).addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(lien); toast("Lien copié."); } catch { $("#lien-puce", p).select(); }
+  });
+  $("#ecrire-puce", p)?.addEventListener("click", async () => {
+    try {
+      toast("Approche la puce du dos du téléphone…", 8000);
+      await new window.NDEFReader().write({ records: [{ recordType: "url", data: lien }] });
+      toast("Puce écrite. Tu peux la tester en la scannant.");
+    } catch (e) { toast("Écriture impossible : " + (e.message || "puce non détectée.")); }
+  });
+}
+
+function rendreJoueurs(zone) {
+  if (!etat.joueurs.length) {
+    zone.innerHTML = `<p class="vide"><strong>Aucun joueur</strong>Crée leurs comptes dans Supabase (voir Réglages), puis recharge la page.</p>`;
+    return;
+  }
+  zone.innerHTML = `<div class="liste-joueurs">${etat.joueurs.map((j) => {
+    const main = etat.mains.get(j.id) || new Map();
+    const cartes = [...main.keys()].map((id) => etat.cartes.get(id)).filter(Boolean).sort((a, b) => a.ordre - b.ordre);
+    return `<section class="joueur" data-joueur="${j.id}">
+      <div class="tete"><strong>${echap(j.personnage || j.nom)}</strong><span>compte « ${echap(j.nom)} », ${cartes.length} carte${cartes.length > 1 ? "s" : ""}</span></div>
+      <div class="reglages">
+        <input data-champ="personnage" value="${echap(j.personnage || "")}" placeholder="Nom du personnage" aria-label="Nom du personnage">
+        <select data-champ="groupe" aria-label="Groupe">
+          <option value="presentiel" ${j.groupe === "presentiel" ? "selected" : ""}>Présentiel</option>
+          <option value="foundry" ${j.groupe === "foundry" ? "selected" : ""}>Foundry</option>
+        </select>
+        <button class="bouton discret" data-voir>${cartes.length ? "Voir sa main" : "Main vide"}</button>
+      </div>
+      <div class="grille" data-main hidden>${cartes.map((c) => vignette(c, { qte: main.get(c.id) })).join("")}</div>
+    </section>`;
+  }).join("")}</div>`;
+  zone.querySelectorAll(".joueur").forEach((s) => {
+    const j = etat.joueurs.find((x) => x.id === s.dataset.joueur);
+    s.querySelectorAll("[data-champ]").forEach((el) => el.addEventListener("change", async () => {
+      const champs = { [el.dataset.champ]: el.value.trim() || null };
+      try { await donnees.majProfil(j.id, champs); Object.assign(j, champs); toast("Enregistré."); }
+      catch { toast("La modification n'a pas été enregistrée."); }
+    }));
+    $("[data-voir]", s).addEventListener("click", () => { const g = $("[data-main]", s); g.hidden = !g.hidden; });
+    brancherVignettes(s);
+  });
+}
+
+function rendreReglages(zone) {
+  const scenarios = [...new Set([...etat.cartes.values()].filter((c) => c.dos_variantes).map((c) => c.scenario || c.categorie))].sort();
+  zone.innerHTML = `
+    <section class="encart">
+      <h3>Ajouter un joueur</h3>
+      <p>Dans Supabase, ouvre <em>Authentication › Users › Add user › Create new user</em>. Adresse : <code>nom@corvan.local</code> (par exemple <code>alice@corvan.local</code>), choisis un mot de passe et coche <em>Auto Confirm User</em>. Le joueur se connecte ensuite ici avec « alice » et ce mot de passe.</p>
+    </section>
+    <section class="encart">
+      <h3>Dos par défaut</h3>
+      <p>Variante de dos montrée aux joueurs pour les cartes qui en ont plusieurs.</p>
+      ${scenarios.map((s) => `<div class="ligne" style="display:flex;gap:8px;align-items:center;justify-content:space-between">
+        <span>${echap(s)}</span>
+        <select data-dos="${echap(s)}" class="champ-select" style="width:auto">${["A", "B", "C"].map((d) => `<option ${d === (etat.reglages["dos:" + s] || "A") ? "selected" : ""}>${d}</option>`).join("")}</select>
+      </div>`).join("")}
+    </section>
+    <section class="encart">
+      <h3>Mettre à jour le catalogue</h3>
+      <p>Choisis le fichier <code>catalogue.json</code> produit par le script du PC. Les mains des joueurs sont conservées.</p>
+      <input type="file" id="fichier-catalogue" accept=".json,application/json">
+      <progress id="progres" value="0" max="1" hidden></progress>
+      <p id="resultat-import"></p>
+    </section>
+    <section class="encart">
+      <h3>Puces NFC</h3>
+      <p>Ouvre une carte du catalogue : son lien est en bas. Sur un téléphone Android avec Chrome, le bouton « Écrire sur une puce » l'enregistre directement ; sinon copie le lien dans l'application NFC Tools.</p>
+    </section>
+    <p class="groupe-titre">${etat.cartes.size} cartes au catalogue.</p>`;
+  zone.querySelectorAll("[data-dos]").forEach((s) => s.addEventListener("change", async () => {
+    await donnees.reglage("dos:" + s.dataset.dos, s.value);
+    toast(`Dos ${s.value} pour ${s.dataset.dos}.`);
+  }));
+  $("#fichier-catalogue").addEventListener("change", async (e) => {
+    const fichier = e.target.files[0];
+    if (!fichier) return;
+    const prog = $("#progres");
+    const res = $("#resultat-import");
+    prog.hidden = false;
+    res.textContent = "Envoi en cours… garde cette page ouverte.";
+    try {
+      const cat = JSON.parse(await fichier.text());
+      const n = await donnees.importer(cat, (x) => { prog.value = x; });
+      res.textContent = `${n.cartes} cartes et ${n.faces} images enregistrées. Recharge la page pour voir le catalogue à jour.`;
+    } catch (err) {
+      console.error(err);
+      res.textContent = "L'import a échoué : " + (err.message || "fichier illisible.");
+    }
+  });
+}
+
+// ---------------------------------------------------------------------
+//  Démonstration hors ligne (aucune donnée réelle n'est modifiée)
+// ---------------------------------------------------------------------
+function creerApiDemo() {
+  let base = null;
+  let profil = null;
+  let rappel = () => {};
+  const joueurs = [
+    { id: "demo-alice", nom: "alice", role: "joueur", groupe: "presentiel", personnage: "Ylva la druidesse" },
+    { id: "demo-bastien", nom: "bastien", role: "joueur", groupe: "foundry", personnage: "Hrolf" },
+  ];
+  const mainAlice = new Map();
+  const charge = async () => base || (base = await (await fetch("demo/donnees.json")).json());
+  const parNom = (n) => base.cartes.find((c) => c.nom === n)?.id;
+  return {
+    async connecter(role) {
+      await charge();
+      profil = role === "mj"
+        ? { id: "demo-mj", nom: "thomas", role: "mj", groupe: "presentiel", personnage: null }
+        : joueurs[0];
+      if (!mainAlice.size) {
+        for (const n of ["Elfes", "Druide", "Ambidextre (rang 1)", "Hache de guerre", "Algues luminescentes", "Délia, la fille du forgeron"]) {
+          const id = parNom(n);
+          if (id) mainAlice.set(id, { carte_id: id, quantite: 1, source: "mj", recu_le: "" });
+        }
+      }
+      try {
+        const cle = "corvan-vues-demo-alice";
+        if (!localStorage.getItem(cle)) localStorage.setItem(cle, JSON.stringify(["Elfes", "Druide", "Ambidextre (rang 1)", "Hache de guerre", "Algues luminescentes"].map(parNom)));
+      } catch { /* */ }
+    },
+    profil: async () => profil,
+    async charger() {
+      await charge();
+      const visibles = profil.role === "mj" ? base.cartes : base.cartes.filter((c) => c.acces === "aide" || mainAlice.has(c.id));
+      const ids = new Set(visibles.map((c) => c.id));
+      return {
+        cartes: visibles,
+        faces: base.faces.filter((f) => ids.has(f.carte_id)),
+        reglages: [],
+        main: [...mainAlice.values()],
+        joueurs,
+        mains: [...mainAlice.values()].map((m) => ({ joueur: "demo-alice", carte_id: m.carte_id, quantite: m.quantite })),
+      };
+    },
+    async carte(id) { await charge(); return { carte: base.cartes.find((c) => c.id === id), faces: base.faces.filter((f) => f.carte_id === id) }; },
+    async scanner(id) {
+      const c = base.cartes.find((x) => x.id === id);
+      if (!c) return "inconnue";
+      if (c.acces === "aide") return "aide";
+      if (profil.role === "mj") return "mj";
+      if (mainAlice.has(id)) return "deja";
+      mainAlice.set(id, { carte_id: id, quantite: 1, source: "nfc" });
+      return "ajoutee";
+    },
+    prochaineCarte() {
+      const libre = base.cartes.find((c) => c.acces !== "aide" && !mainAlice.has(c.id));
+      return libre?.id || base.cartes[0].id;
+    },
+    donSimule() {
+      const libre = base.cartes.find((c) => c.acces !== "aide" && !mainAlice.has(c.id));
+      if (!libre) return toast("Le joueur a déjà toutes les cartes de la démonstration.");
+      toast("Le MJ donne une carte…", 1500);
+      setTimeout(() => {
+        const m = { joueur: "demo-alice", carte_id: libre.id, quantite: 1, source: "mj" };
+        mainAlice.set(libre.id, m);
+        rappel("INSERT", m, null);
+      }, 1200);
+    },
+    async donner(joueur, carte, delta) {
+      const m = mainAlice.get(carte);
+      const q = (m?.quantite || 0) + delta;
+      if (q <= 0) { mainAlice.delete(carte); return 0; }
+      mainAlice.set(carte, { carte_id: carte, quantite: q, source: "mj" });
+      return q;
+    },
+    async majProfil(id, champs) { Object.assign(joueurs.find((j) => j.id === id) || {}, champs); },
+    async deconnexion() { profil = null; },
+    abonner(r) { rappel = r; },
+  };
+}
