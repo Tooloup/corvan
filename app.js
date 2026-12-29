@@ -83,15 +83,78 @@ function toast(texte, duree = 3200) {
   toast._t = setTimeout(() => t.classList.remove("visible"), duree);
 }
 
-// « Toujours jouer le reveal » : réglage propre à cet appareil
-const revealToujours = () => { try { return localStorage.getItem("corvan-reveal-toujours") === "1"; } catch { return false; } };
-function choisirRevealToujours(oui) { try { localStorage.setItem("corvan-reveal-toujours", oui ? "1" : "0"); } catch { /* */ } }
-const caseReveal = () => `<label class="case"><input type="checkbox" id="reveal-toujours" ${revealToujours() ? "checked" : ""}>
-  <span><strong>Toujours jouer le reveal</strong>Sinon, une carte déjà découverte s'ouvre directement, face visible.</span></label>`;
-const brancherCaseReveal = (zone) => $("#reveal-toujours", zone)?.addEventListener("change", (e) => {
-  choisirRevealToujours(e.target.checked);
-  toast(e.target.checked ? "Le reveal sera joué à chaque ouverture." : "Le reveal ne sera joué qu'à la première ouverture.");
+// Réglages propres à cet appareil : quand jouer le reveal, et confirmation avant de quitter le site
+const lireReglage = (cle, defaut) => { try { return localStorage.getItem(cle) ?? defaut; } catch { return defaut; } };
+const ecrireReglage = (cle, v) => { try { localStorage.setItem(cle, v); } catch { /* */ } };
+// "premiere" (par défaut), "toujours" ou "jamais"
+const modeReveal = () => lireReglage("corvan-reveal", lireReglage("corvan-reveal-toujours", "0") === "1" ? "toujours" : "premiere");
+const confirmerSortie = () => lireReglage("corvan-confirmer-sortie", "1") === "1";
+const REVEALS = [
+  ["premiere", "À la première ouverture", "Une carte déjà découverte s'ouvre directement, face visible."],
+  ["toujours", "À chaque ouverture", "La carte flotte et se retourne à chaque fois."],
+  ["jamais", "Jamais", "Toutes les cartes s'ouvrent directement, face visible, sans animation de reveal."],
+];
+const caseReveal = () => `<fieldset class="choix-reveal"><legend>Reveal des cartes</legend>
+  ${REVEALS.map(([v, t, d]) => `<label class="case"><input type="radio" name="reveal" value="${v}" ${modeReveal() === v ? "checked" : ""}><span><strong>${t}</strong>${d}</span></label>`).join("")}
+  </fieldset>
+  <label class="case"><input type="checkbox" id="confirmer-sortie" ${confirmerSortie() ? "checked" : ""}>
+  <span><strong>Confirmer avant de quitter le site</strong>Le bouton retour du téléphone ramène d'abord à l'accueil, puis demande si tu veux vraiment partir.</span></label>`;
+const brancherCaseReveal = (zone) => {
+  zone.querySelectorAll('input[name="reveal"]').forEach((r) => r.addEventListener("change", () => {
+    ecrireReglage("corvan-reveal", r.value);
+    toast({ premiere: "Le reveal ne sera joué qu'à la première ouverture.", toujours: "Le reveal sera joué à chaque ouverture.", jamais: "Le reveal est désactivé." }[r.value]);
+  }));
+  $("#confirmer-sortie", zone)?.addEventListener("change", (e) => {
+    ecrireReglage("corvan-confirmer-sortie", e.target.checked ? "1" : "0");
+    toast(e.target.checked ? "Le site demandera confirmation avant de se fermer." : "Le site se fermera sans confirmation.");
+  });
+};
+
+// ---------------------------------------------------------------------
+//  Confirmation avant de quitter : bouton retour (téléphone) et fermeture de l'onglet
+// ---------------------------------------------------------------------
+let sortieVoulue = false;
+function garderHistorique() {
+  if (history.state?.corvan === "garde") return;
+  history.replaceState({ corvan: "base" }, "");
+  history.pushState({ corvan: "garde" }, "");
+}
+addEventListener("popstate", () => {
+  if (sortieVoulue || !etat.profil) return;
+  const remettre = () => history.pushState({ corvan: "garde" }, "");
+  // le retour ferme d'abord ce qui est ouvert, puis ramène à l'accueil
+  const feuille = [...document.querySelectorAll(".feuille")].pop();
+  if (feuille) { feuille.remove(); return remettre(); }
+  if ($(".tiroir")) { fermerTiroir(); return remettre(); }
+  if (vueOuverte) { fermerCarte(); return remettre(); }
+  if (etat.selection) { arreterSelection(); return remettre(); }
+  if (!etat.surHub) { etat.surHub = true; etat.poupee = false; etat.moment = null; rendre(); scrollTo({ top: 0 }); return remettre(); }
+  if (!confirmerSortie()) { sortieVoulue = true; return history.back(); }
+  remettre();
+  demanderSortie();
 });
+addEventListener("beforeunload", (e) => {
+  if (sortieVoulue || !etat.profil || !confirmerSortie()) return;
+  e.preventDefault();
+  e.returnValue = "";
+});
+function demanderSortie() {
+  if ($(".feuille .sortie")) return;
+  const f = document.createElement("div");
+  f.className = "feuille";
+  f.innerHTML = `<div class="sortie" role="alertdialog" aria-modal="true" aria-labelledby="titre-sortie">
+    <h2 id="titre-sortie">Quitter le Corvan ?</h2>
+    <p>Tes cartes restent dans ta main : tu les retrouveras en revenant.</p>
+    <button class="bouton" id="rester">Rester</button>
+    <button class="bouton discret" id="partir">Quitter le site</button>
+  </div>`;
+  document.body.appendChild(f);
+  const fermer = () => f.remove();
+  f.addEventListener("click", (e) => { if (e.target === f) fermer(); });
+  $("#rester", f).addEventListener("click", fermer);
+  $("#rester", f).focus();
+  $("#partir", f).addEventListener("click", () => { sortieVoulue = true; fermer(); history.go(-2); setTimeout(() => { window.close(); sortieVoulue = false; }, 600); });
+}
 
 function chargerVues() {
   try { etat.vues = new Set(JSON.parse(localStorage.getItem("corvan-vues-" + etat.profil.id) || "[]")); }
@@ -206,6 +269,12 @@ const donnees = {
     const { data, error } = await sb.rpc("rendre_cartes", { p_cartes: ids });
     if (error) throw error;
     return data;
+  },
+  // le joueur porte (ou retire) des cartes : porte = "main_d", "main_d+main_g+armure"… ou "" pour retirer
+  async equiper(ids, portes) {
+    if (DEMO) return api.equiper(ids, portes);
+    const { error } = await sb.rpc("equiper_cartes", { p_cartes: ids, p_portes: portes });
+    if (error) throw error;
   },
   // le MJ reprend des cartes à un joueur
   async reprendre(joueur, ids) {
@@ -345,6 +414,7 @@ async function entrer() {
     }
     donnees.abonner(surChangement);
     rendre();
+    garderHistorique();
     traiterScanEnAttente();
   } catch (err) {
     console.error(err);
@@ -436,7 +506,7 @@ function rendre() {
     ? ONGLETS_MJ.map((o) => `<button data-nav="${o.id}" ${etat.vueMJ === o.id && !etat.surHub ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.libelle}</span></button>`).join("")
     : ONGLETS_JOUEUR.map((o) => {
       const n = cartesOnglet(o.id).filter(estNouvelle).length;
-      return `<button data-nav="${o.id}" ${etat.onglet === o.id && !etat.moment && !etat.surHub ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.id}</span>${n ? `<span class="pastille" aria-label="${n} nouvelles">${n}</span>` : ""}</button>`;
+      return `<button data-nav="${o.id}" ${etat.onglet === o.id && !etat.moment && !etat.surHub && !etat.poupee ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.id}</span>${n ? `<span class="pastille" aria-label="${n} nouvelles">${n}</span>` : ""}</button>`;
     }).join(""));
   RACINE.innerHTML = `
     ${DEMO ? `<div class="bandeau-demo">${estMJ() ? "Démonstration MJ : les modifications ne sont pas enregistrées." : "Démonstration :"}
@@ -453,6 +523,7 @@ function rendre() {
   RACINE.querySelectorAll("[data-nav]").forEach((b) => b.addEventListener("click", () => {
     if (etat.selection) { etat.selection = null; $(".barre-selection")?.remove(); }
     etat.surHub = b.dataset.nav === "hub";
+    etat.poupee = false;
     if (etat.surHub) { /* carrefour */ }
     else if (estMJ()) { etat.vueMJ = b.dataset.nav; }
     else { etat.onglet = b.dataset.nav; etat.sous = "Tout"; etat.moment = null; }
@@ -493,7 +564,7 @@ function rendreRayon() {
     for (const c of cs) { const k = c.sous_onglet || "Divers"; compte.set(k, (compte.get(k) || 0) + 1); }
     const simples = [...compte].filter(([k]) => !k.startsWith("Règles · ")).sort((a, b) => a[0].localeCompare(b[0], "fr"));
     const regles = [...compte].filter(([k]) => k.startsWith("Règles · ")).sort((a, b) => a[0].localeCompare(b[0], "fr"));
-    const ici = !sel.moment && sel.onglet === o.id;
+    const ici = !sel.moment && !(etat.poupee && !estMJ()) && sel.onglet === o.id;
     const nouvelles = estMJ() ? 0 : cs.filter(estNouvelle).length;
     const nbRegles = regles.reduce((t, [, n]) => t + n, 0);
     return `<details class="rayon-onglet" ${ici || estMJ() && sel.onglet === "Tout" && o.id === "Personnage" ? "open" : ""}>
@@ -518,6 +589,7 @@ function rendreRayon() {
 
 function choisirRayon(d) {
   etat.surHub = false;
+  etat.poupee = false;
   if (etat.selection) { etat.selection = null; $(".barre-selection")?.remove(); }
   if (estMJ()) {
     const f = etat.filtreMJ;
@@ -574,7 +646,7 @@ addEventListener("scroll", () => {
 
 function rendreOutils() {
   const o = $("#outils");
-  if (etat.surHub) { o.innerHTML = ""; return; }
+  if (etat.surHub || (etat.poupee && !estMJ())) { o.innerHTML = ""; return; }
   if (estMJ() && etat.vueMJ !== "catalogue") { o.innerHTML = ""; return; }
   o.innerHTML = `<div class="outils-ligne">
       <div class="recherche">${icone("i-loupe")}<input id="cherche" type="search" placeholder="Chercher une carte" value="${echap(etat.recherche)}" aria-label="Chercher une carte"></div>
@@ -783,6 +855,7 @@ function rendreContenu() {
     if (etat.vueMJ === "reglages") return rendreReglages(zone);
     return rendreCatalogue(zone);
   }
+  if (etat.poupee) return rendrePoupee(zone);
   if (etat.moment) return rendreMoment(zone);
   let liste = filtrerRecherche(cartesOnglet(etat.onglet));
   if (!liste.length) {
@@ -910,7 +983,7 @@ function rendreHub(zone) {
   meds.forEach((m, i) => {
     m.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") choisir(i); });
     m.addEventListener("focus", () => choisir(i));
-    m.addEventListener("click", () => choisirRayon(infos[i].d.cible));
+    m.addEventListener("click", () => (infos[i].d.id === "equipement" && !estMJ() ? choixEquipement() : choisirRayon(infos[i].d.cible)));
   });
   $(".roue", zone).addEventListener("keydown", (e) => {
     const k = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
@@ -918,6 +991,159 @@ function rendreHub(zone) {
     e.preventDefault();
     meds[(etat.hubSel + k + meds.length) % meds.length].focus();
   });
+}
+
+
+// ---------------------------------------------------------------------
+//  Équipement porté (poupée) : cases autour d'une silhouette
+// ---------------------------------------------------------------------
+const ICONES_CASE = {"tete": "<path d=\"M5 16 C5 8 9 4 13 4 C17 4 21 8 21 16 L21 20 L5 20 Z\"/><path d=\"M13 4 L13 20\"/><path d=\"M8 13 L18 13\"/>", "cape": "<path d=\"M9 4 L17 4 L22 22 L4 22 Z\"/><path d=\"M9 4 C11 7 15 7 17 4\"/><path d=\"M13 7 L13 22\"/>", "tenue": "<path d=\"M9 4 L17 4 L22 9 L19 12 L19 22 L7 22 L7 12 L4 9 Z\"/><path d=\"M10 4 C11 7 15 7 16 4\"/>", "gants": "<path d=\"M8 22 L8 11 L9 6 L11 6 L11 11 L12 4 L14 4 L14 11 L15 5 L17 5 L17 12 L19 9 L21 10 L18 22 Z\"/>", "armure": "<path d=\"M6 5 L20 5 L22 12 L19 22 L7 22 L4 12 Z\"/><path d=\"M13 5 L13 22\"/><path d=\"M6 12 L20 12\"/>", "amulette": "<path d=\"M6 3 C6 12 20 12 20 3\"/><path d=\"M13 11 L13 14\"/><path d=\"M13 14 L17 19 L13 24 L9 19 Z\"/>", "ceinture": "<path d=\"M2 10 L24 10 L24 16 L2 16 Z\"/><path d=\"M10 8 L16 8 L16 18 L10 18 Z\"/><path d=\"M13 13 L16 13\"/>", "bague": "<circle cx=\"13\" cy=\"16\" r=\"6\"/><path d=\"M10 9 L13 5 L16 9 Z\"/>", "bottes": "<path d=\"M8 3 L14 3 L14 16 L21 18 L22 22 L8 22 Z\"/><path d=\"M8 7 L14 7\"/>", "bouclier": "<path d=\"M13 3 L21 6 C21 15 18 20 13 23 C8 20 5 15 5 6 Z\"/><path d=\"M13 3 L13 23\"/>", "arme": "<path d=\"M19 3 L22 3 L22 6 L11 17 L9 15 Z\"/><path d=\"M7 13 L13 19\"/><path d=\"M8 18 L4 22\"/>"};
+const CASES = [
+  { cle: "tete", libelle: "Tête", x: 10, y: 16, w: 64, h: 84, icone: "tete", indice: "casque ou couronne" },
+  { cle: "cape", libelle: "Cape", x: 10, y: 129, w: 64, h: 84, icone: "cape", indice: "ou fourrure" },
+  { cle: "tenue", libelle: "Tenue", x: 10, y: 242, w: 64, h: 84, icone: "tenue", indice: "haillons, tunique…" },
+  { cle: "gants", libelle: "Gants", x: 10, y: 355, w: 64, h: 84, icone: "gants", indice: "une paire" },
+  { cle: "armure", libelle: "Armure", x: 296, y: 16, w: 64, h: 84, icone: "armure", indice: "armure de corps" },
+  { cle: "amulette", libelle: "Amulettes", x: 296, y: 129, w: 64, h: 84, icone: "amulette", indice: "sans limite", multiple: true },
+  { cle: "ceinture", libelle: "Ceinture", x: 296, y: 242, w: 64, h: 84, icone: "ceinture", indice: "ou boucle" },
+  { cle: "bague", libelle: "Bagues", x: 296, y: 355, w: 64, h: 84, icone: "bague", indice: "sans limite", multiple: true },
+  { cle: "main_d", libelle: "Main droite", x: 18, y: 486, w: 84, h: 108, icone: "arme", indice: "arme" },
+  { cle: "bottes", libelle: "Bottes", x: 153, y: 494, w: 64, h: 84, icone: "bottes", indice: "une paire" },
+  { cle: "main_g", libelle: "Main gauche", x: 268, y: 486, w: 84, h: 108, icone: "bouclier", indice: "bouclier ou arme à une main" },
+];
+const JETON_CASES = { "Une main": ["main"], "Deux mains": ["main_d", "main_g"], "Bouclier": ["main_g"], "Corps (armure)": ["armure"],
+  "Tête": ["tete"], "Tenue": ["tenue"], "Cape": ["cape"], "Gants": ["gants"], "Bottes": ["bottes"], "Ceinture": ["ceinture"],
+  "Amulette": ["amulette"], "Bague": ["bague"] };
+const CASES_MULTIPLES = new Set(["amulette", "bague"]);
+// « Deux mains + Corps (armure) / Une main » -> [["main_d","main_g","armure"], ["main"]]
+const facons = (carte) => (carte?.emplacement || "").split(" / ").map((alt) => alt.split(" + ").flatMap((j) => JETON_CASES[j.trim()] || [])).filter((l) => l.length);
+const casesPortees = (m) => (m?.porte ? m.porte.split("+") : []);
+const peutEquiper = () => !estMJ() && etat.profil?.groupe !== "foundry";
+
+function compatibles(cle) {
+  const res = [];
+  for (const [id] of etat.main) {
+    const c = etat.cartes.get(id);
+    const f = facons(c).find((l) => l.includes(cle) || (l.includes("main") && (cle === "main_d" || cle === "main_g")));
+    if (f) res.push({ c, cases: f.map((x) => (x === "main" ? cle : x)) });
+  }
+  return res.sort((a, b) => a.c.nom.localeCompare(b.c.nom, "fr"));
+}
+const portesDans = (cle) => [...etat.main].filter(([, m]) => casesPortees(m).includes(cle)).map(([id]) => etat.cartes.get(id)).filter(Boolean);
+
+async function equiper(id, cases) {
+  const changes = [];
+  const prises = new Set(cases.filter((x) => !CASES_MULTIPLES.has(x)));
+  if (cases.length) {
+    for (const [autre, m] of etat.main) {
+      if (autre !== id && casesPortees(m).some((x) => prises.has(x))) changes.push([autre, null]);
+    }
+  }
+  changes.push([id, cases.length ? cases.join("+") : null]);
+  const avant = changes.map(([cid]) => [cid, etat.main.get(cid)?.porte ?? null]);
+  changes.forEach(([cid, p]) => { const m = etat.main.get(cid); if (m) m.porte = p; });
+  rendreContenu();
+  try { await donnees.equiper(changes.map((x) => x[0]), changes.map((x) => x[1] ?? "")); }
+  catch {
+    avant.forEach(([cid, p]) => { const m = etat.main.get(cid); if (m) m.porte = p; });
+    rendreContenu();
+    toast("L'équipement n'a pas pu être enregistré.");
+  }
+}
+
+function rendrePoupee(zone) {
+  const nom = etat.profil.personnage || etat.profil.nom;
+  const vignetteCase = (k) => {
+    const cs = portesDans(k.cle);
+    if (!cs.length) return `<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#6b4a2a" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">${ICONES_CASE[k.icone]}</g></svg>
+      <span class="indice-case">${k.indice}</span>`;
+    const c = cs[cs.length - 1];
+    const autreMain = (k.cle === "main_g" || k.cle === "main_d") && casesPortees(etat.main.get(c.id)).length > 1 && casesPortees(etat.main.get(c.id)).includes(k.cle === "main_g" ? "main_d" : "main_g");
+    return `<img src="${urlImage(vignetteDe(c), "t")}" alt="" class="${autreMain && k.cle === "main_g" ? "deux-mains" : ""}">
+      ${k.multiple && cs.length > 1 ? `<span class="nombre-case">${cs.length}</span>` : ""}
+      ${autreMain && k.cle === "main_d" ? `<span class="etiquette-case">2 mains</span>` : ""}`;
+  };
+  zone.innerHTML = `<section class="poupee-page">
+    <div class="ligne-selection"><h2 class="moment-titre">${icone("s-epee")}Équipement porté</h2>
+      <button class="bouton-selection" id="vers-inventaire">${icone("i-sac")}Mon inventaire</button></div>
+    <p class="poupee-aide">${peutEquiper() ? "Touche une case pour y porter une carte de ta main." : etat.profil?.groupe === "foundry" ? "Ton équipement suit ton personnage dans Foundry." : ""}</p>
+    <div class="poupee-cadre"><div class="poupee" aria-label="Équipement de ${echap(nom)}">
+      <svg width="370" height="656" viewBox="0 0 370 656" aria-hidden="true" style="position: absolute; left: 0; top: 0">
+      <g fill="none" stroke="#4a3a2a" stroke-width="1"><path d="M74 58 L86 58 L176 40"/><path d="M74 171 L86 171 L140 96"/><path d="M74 284 L86 284 L172 200"/><path d="M74 397 L86 397 L128 240"/><path d="M296 58 L284 58 L200 120"/><path d="M296 171 L284 171 L192 80"/><path d="M296 284 L284 284 L212 218"/><path d="M296 397 L284 397 L243 240"/><path d="M60 486 L60 474 L128 246"/><path d="M310 486 L310 474 L243 246"/><path d="M185 494 L185 484 L166 474"/></g>
+      <g fill="#e4d5b2" stroke="#4a3a2a" stroke-width="1"><circle cx="176" cy="40" r="2.4"/><circle cx="140" cy="96" r="2.4"/><circle cx="172" cy="200" r="2.4"/><circle cx="128" cy="240" r="2.4"/><circle cx="200" cy="120" r="2.4"/><circle cx="192" cy="80" r="2.4"/><circle cx="212" cy="218" r="2.4"/><circle cx="243" cy="240" r="2.4"/><circle cx="128" cy="246" r="2.4"/><circle cx="243" cy="246" r="2.4"/><circle cx="166" cy="474" r="2.4"/></g>
+    </svg>
+      <div class="poupee-silhouette" role="img" aria-label="Silhouette du personnage"><svg width="180" height="470" viewBox="0 0 180 470" aria-hidden="true" style="position: absolute; left: 0; top: 0">
+          <path d="M46 70 L134 70 L146 150 L156 260 L166 380 L170 446 L160 438 L152 452 L142 440 L132 456 L122 444 L58 444 L48 456 L38 440 L28 452 L20 438 L10 446 L14 380 L24 260 L34 150 Z" fill="#5c4a3b" opacity="0.85"/>
+          <g fill="#40332a"><circle cx="16" cy="128" r="6.5"/><path d="M19 133 L23 129 L44 154 L40 158 Z"/><path d="M28 168 L54 144 L57 148 L32 172 Z"/><path d="M43 158 L50 151 L170 424 L168 434 L162 432 Z"/></g>
+          <path d="M90 6 L98 7 L104 14 L106 26 L105 40 L102 50 L100 56 L106 58 L114 53 L112 62 L124 59 L120 68 L132 65 L128 74 L138 76 L142 86 L144 100 L146 130 L151 150 L152 175 L150 200 L153 215 L149 232 L138 235 L134 222 L134 200 L132 170 L128 140 L124 118 L122 140 L118 175 L122 200 L126 232 L131 262 L124 270 L122 300 L125 330 L120 350 L122 380 L120 415 L124 440 L131 452 L129 463 L96 463 L96 440 L98 410 L97 370 L99 345 L96 300 L92 276 L90 272 L88 276 L84 300 L81 345 L83 370 L82 410 L84 440 L84 463 L51 463 L49 452 L56 440 L60 415 L58 380 L60 350 L55 330 L58 300 L56 270 L49 262 L54 232 L58 200 L62 175 L58 140 L56 118 L52 140 L48 170 L46 200 L46 222 L42 235 L31 232 L27 215 L30 200 L28 175 L29 150 L34 130 L36 100 L38 86 L42 76 L52 74 L48 65 L60 68 L56 59 L68 62 L66 53 L74 58 L80 56 L78 50 L75 40 L74 26 L76 14 L82 7 Z" fill="#40332a"/>
+          <g fill="none" stroke="#d8c7a0" stroke-width="0.9" stroke-linecap="round" opacity="0.28"><path d="M72 120 C82 126 98 126 108 120"/><path d="M62 200 L118 200"/><path d="M62 206 L118 206"/><path d="M58 330 L70 334"/><path d="M122 330 L110 334"/><path d="M146 150 L132 154"/><path d="M34 150 L48 154"/></g>
+      </svg></div>
+      ${CASES.map((k) => {
+        const cs = portesDans(k.cle);
+        return `<button class="case-equip${cs.length ? " pleine" : ""}" data-case="${k.cle}" style="left:${k.x}px;top:${k.y}px;width:${k.w}px;height:${k.h}px"
+          aria-label="${k.libelle} : ${cs.length ? echap(cs.map((c) => c.nom).join(", ")) : "vide"}" ${peutEquiper() || cs.length ? "" : "disabled"}>${vignetteCase(k)}</button>
+          <span class="libelle-case" style="left:${k.x - 8}px;top:${k.y + k.h + 4}px;width:${k.w + 16}px">${k.libelle}</span>`;
+      }).join("")}
+      <p class="regle-mains">Deux mains : deux armes à une main, une arme et un bouclier, ou une arme à deux mains.</p>
+    </div></div>
+  </section>`;
+  const cadre = $(".poupee-cadre", zone), poupee = $(".poupee", zone);
+  const ajuster = () => { const z = Math.min(1.35, cadre.clientWidth / 370); poupee.style.setProperty("--z", z.toFixed(3)); cadre.style.height = `${Math.round(656 * z)}px`; };
+  ajuster();
+  if (!etat.ajustePoupee) { etat.ajustePoupee = true; addEventListener("resize", () => { const c = $(".poupee-cadre"); if (c) rendreContenu(); }); }
+  $("#vers-inventaire", zone).addEventListener("click", () => choisirRayon({ rM: "equipement" }));
+  zone.querySelectorAll("[data-case]").forEach((b) => b.addEventListener("click", () => choisirPourCase(CASES.find((k) => k.cle === b.dataset.case))));
+}
+
+function choisirPourCase(k) {
+  const portes = portesDans(k.cle);
+  const options = peutEquiper() ? compatibles(k.cle) : [];
+  const f = document.createElement("div");
+  f.className = "feuille";
+  f.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="titre-case">
+    <h2 id="titre-case">${k.libelle}</h2>
+    ${portes.length ? `<div class="liste-case">${portes.map((c) => `<div class="ligne-case porte">
+        <img src="${urlImage(vignetteDe(c), "t")}" alt=""><span><strong>${echap(c.nom)}</strong>Porté${casesPortees(etat.main.get(c.id)).length > 1 ? `, occupe ${casesPortees(etat.main.get(c.id)).length} cases` : ""}</span>
+        <button class="bouton discret" data-voir="${c.id}">Voir</button>${peutEquiper() ? `<button class="bouton discret" data-retirer="${c.id}">Retirer</button>` : ""}</div>`).join("")}</div>` : ""}
+    ${peutEquiper() ? (options.filter((o) => !portes.includes(o.c)).length
+      ? `<p>${portes.length && !k.multiple ? "Ou remplacer par :" : "Cartes de ta main qui se portent ici :"}</p><div class="liste-case">${options.filter((o) => !portes.includes(o.c)).map((o, i) => `<button class="ligne-case" data-mettre="${i}">
+          <img src="${urlImage(vignetteDe(o.c), "t")}" alt=""><span><strong>${echap(o.c.nom)}</strong>${echap(o.c.emplacement)}</span></button>`).join("")}</div>`
+      : `<p>${portes.length ? "Aucune autre carte de ta main ne se porte ici." : "Aucune carte de ta main ne se porte ici pour l'instant."}</p>`) : ""}
+    <button class="bouton discret" id="fermer-case">Fermer</button>
+  </div>`;
+  document.body.appendChild(f);
+  const fermer = () => f.remove();
+  const libres = options.filter((o) => !portes.includes(o.c));
+  f.addEventListener("click", (e) => { if (e.target === f) fermer(); });
+  $("#fermer-case", f).addEventListener("click", fermer);
+  f.querySelectorAll("[data-mettre]").forEach((b) => b.addEventListener("click", () => { const o = libres[+b.dataset.mettre]; fermer(); equiper(o.c.id, o.cases); }));
+  f.querySelectorAll("[data-retirer]").forEach((b) => b.addEventListener("click", () => { fermer(); equiper(b.dataset.retirer, []); }));
+  f.querySelectorAll("[data-voir]").forEach((b) => b.addEventListener("click", () => { fermer(); ouvrirCarte(b.dataset.voir, { mode: "doux", liste: portes.map((c) => c.id) }); }));
+  $("button", f)?.focus();
+}
+
+function choixEquipement() {
+  const f = document.createElement("div");
+  f.className = "feuille";
+  f.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="titre-choix-equip">
+    <h2 id="titre-choix-equip">Équipement</h2>
+    <button class="choix-equip" id="choix-porte">${icone("s-perso")}<span><strong>Équipement porté</strong>Ce que ton personnage a sur lui, case par case</span></button>
+    <button class="choix-equip" id="choix-inventaire">${icone("s-sac")}<span><strong>Mon inventaire</strong>Les armes, armures et objets de ta main</span></button>
+    <button class="bouton discret" id="choix-annuler">Annuler</button>
+  </div>`;
+  document.body.appendChild(f);
+  const fermer = () => f.remove();
+  f.addEventListener("click", (e) => { if (e.target === f) fermer(); });
+  $("#choix-annuler", f).addEventListener("click", fermer);
+  $("#choix-porte", f).addEventListener("click", () => { fermer(); ouvrirPoupee(); });
+  $("#choix-inventaire", f).addEventListener("click", () => { fermer(); choisirRayon({ rM: "equipement" }); });
+  $("#choix-porte", f).focus();
+}
+function ouvrirPoupee() {
+  etat.surHub = false; etat.moment = null; etat.poupee = true;
+  if (etat.selection) { etat.selection = null; $(".barre-selection")?.remove(); }
+  rendre();
+  scrollTo({ top: 0 });
 }
 
 function rendreMoment(zone) {
@@ -1021,8 +1247,10 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
   v.mode = mode;
   v.revele = false;
   // déjà découverte : elle s'ouvre directement, face visible (sauf si l'on veut toujours le reveal)
-  const directe = etat.vues.has(id) && !revealToujours();
+  const reveal = modeReveal();
+  const directe = reveal === "jamais" || (reveal === "premiere" && etat.vues.has(id));
   if (directe) {
+    if (!etat.vues.has(id)) { marquerVue(id); if (!estMJ() && etat.main.has(id)) setTimeout(rendre, 0); }
     carte3d.style.transition = "none";
     carte3d.classList.add("face-visible");
     v.revele = true;
@@ -1353,7 +1581,7 @@ function ouvrirMenu() {
       .then((r) => { etat.gyro = r === "granted"; etat.gyroEtat = etat.gyro ? "actif" : "refuse"; toast(etat.gyro ? "Les cartes suivront le mouvement du téléphone." : "Autorisation refusée : réglages de Safari › Mouvement et orientation."); fermer(); })
       .catch(() => toast("L'autorisation n'a pas pu être demandée."));
   });
-  $("#sortir", f).addEventListener("click", async () => { await donnees.deconnexion(); fermer(); location.reload(); });
+  $("#sortir", f).addEventListener("click", async () => { sortieVoulue = true; await donnees.deconnexion(); fermer(); location.reload(); });
   $("#changer-mdp", f)?.addEventListener("click", async () => {
     const mdp = $("#nouveau-mdp", f).value;
     if (mdp.length < 6) return toast("Le mot de passe doit faire au moins 6 caractères.");
@@ -1582,7 +1810,7 @@ function creerApiDemo() {
       if (!mainAlice.size) {
         for (const n of ["Elfes", "Druide", "Ambidextre (rang 1)", "Hache de guerre", "Algues luminescentes", "Délia, la fille du forgeron"]) {
           const id = parNom(n);
-          if (id) mainAlice.set(id, { carte_id: id, quantite: 1, source: "mj", recu_le: "" });
+          if (id) mainAlice.set(id, { carte_id: id, quantite: 1, source: "mj", recu_le: "", porte: n === "Hache de guerre" ? "main_d" : null });
         }
       }
       try {
@@ -1638,6 +1866,7 @@ function creerApiDemo() {
     async majProfil(id, champs) { Object.assign(joueurs.find((j) => j.id === id) || {}, champs); },
     async deconnexion() { profil = null; },
     async rendre(ids) { let n = 0; for (const id of ids) if (mainAlice.delete(id)) n++; return n; },
+    async equiper(ids, portes) { ids.forEach((id, i) => { const m = mainAlice.get(id); if (m) m.porte = portes[i] || null; }); },
     async reprendre(joueur, ids) { if (joueur === "demo-alice") ids.forEach((id) => mainAlice.delete(id)); },
     abonner(r) { rappel = r; },
   };
