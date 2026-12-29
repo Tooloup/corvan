@@ -985,6 +985,7 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
         ${annonce ? `<p class="annonce">${echap(annonce)}</p>` : ""}
         <h2>${echap(carte.nom)}</h2>
         <p class="meta">${echap([carte.sous_onglet?.replace(/^Règles · /, "Règles : "), carte.scenario].filter(Boolean).join(", "))}</p>
+        ${carte.emplacement ? `<p class="emplacement">Se porte : ${echap(carte.emplacement)}</p>` : ""}
         <div class="pages"></div>
       </div>
       <div class="actions-carte attente"></div>

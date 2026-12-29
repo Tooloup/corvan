@@ -560,3 +560,4 @@ body:has(.barre-selection) main { padding-bottom: 96px; }
 @keyframes arrive-gauche { from { translate: -42% 0; rotate: -7deg; opacity: 0.35; } to { translate: 0 0; rotate: 0deg; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .scene.arrive-droite, .scene.arrive-gauche { animation: none; } }
 .scene, .scene img { user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+.legende .emplacement { margin: 2px 0 0; font-family: var(--titre); font-size: 13px; letter-spacing: 0.06em; color: var(--or); }
