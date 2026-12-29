@@ -525,3 +525,6 @@ body.carte-ouverte .roue-trace .echo, body.carte-ouverte .roue-trace .brume, bod
 body:has(.barre-selection) main { padding-bottom: 96px; }
 .inclinaison.gyro { transition: none; }
 .scene.suivi .inclinaison.gyro { transition: transform 0.08s linear; }
+.etat-capteur { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 16px; color: var(--parchemin-2); }
+.etat-capteur strong { color: var(--parchemin); font-weight: 500; }
+.etat-capteur .bouton { padding: 6px 12px; font-size: 15px; }

@@ -1177,7 +1177,7 @@ function demanderGyroscope() {
   const D = window.DeviceOrientationEvent;
   if (D && typeof D.requestPermission === "function") {
     etat.gyro = null;
-    D.requestPermission().then((r) => { etat.gyro = r === "granted"; }).catch(() => { etat.gyro = false; });
+    D.requestPermission().then((r) => { etat.gyro = r === "granted"; if (!etat.gyro) etat.gyroEtat = "refuse"; }).catch(() => { etat.gyro = false; etat.gyroEtat = "refuse"; });
   } else etat.gyro = !!D;
 }
 
@@ -1193,12 +1193,12 @@ function brancherGyroscope(v, incl, doigtPose) {
     if (angle === 90) { av = -e.gamma; cote = e.beta; }
     else if (angle === 270 || angle === -90) { av = e.gamma; cote = -e.beta; }
     if (!base) base = { av, cote };
-    // la position de repos suit lentement la façon dont on tient le téléphone
-    base.av += (av - base.av) * 0.015;
-    base.cote += (cote - base.cote) * 0.015;
-    cible.x = borne(av - base.av, 20) / 20;
-    cible.y = borne(cote - base.cote, 20) / 20;
-    recu = true;
+    // la position de repos suit très lentement la façon dont on tient le téléphone (une dizaine de secondes)
+    base.av += (av - base.av) * 0.002;
+    base.cote += (cote - base.cote) * 0.002;
+    cible.x = borne(av - base.av, 15) / 15;
+    cible.y = borne(cote - base.cote, 15) / 15;
+    if (!recu) { recu = true; etat.gyroEtat = "actif"; }
     if (!anim) anim = requestAnimationFrame(pas);
   };
   const pas = () => {
@@ -1206,8 +1206,8 @@ function brancherGyroscope(v, incl, doigtPose) {
     if (vueOuverte !== v || doigtPose()) return;
     actuel.x += (cible.x - actuel.x) * 0.18;
     actuel.y += (cible.y - actuel.y) * 0.18;
-    incl.style.setProperty("--rx", `${(-actuel.x * 12).toFixed(2)}deg`);
-    incl.style.setProperty("--ry", `${(actuel.y * 16).toFixed(2)}deg`);
+    incl.style.setProperty("--rx", `${(-actuel.x * 18).toFixed(2)}deg`);
+    incl.style.setProperty("--ry", `${(actuel.y * 22).toFixed(2)}deg`);
     incl.style.setProperty("--gx", `${(50 + actuel.y * 45).toFixed(1)}%`);
     incl.style.setProperty("--gy", `${(35 + actuel.x * 40).toFixed(1)}%`);
     incl.style.setProperty("--go", Math.min(0.9, 0.25 + Math.hypot(actuel.x, actuel.y)).toFixed(2));
@@ -1217,7 +1217,7 @@ function brancherGyroscope(v, incl, doigtPose) {
   addEventListener("deviceorientation", lire);
   v.arreterGyro = () => { removeEventListener("deviceorientation", lire); cancelAnimationFrame(anim); };
   // sans mesure au bout d'une seconde (capteur absent ou refusé), on n'insiste pas
-  setTimeout(() => { if (!recu) incl.classList.remove("gyro"); }, 1000);
+  setTimeout(() => { if (!recu) { incl.classList.remove("gyro"); if (etat.gyroEtat !== "refuse") etat.gyroEtat = "absent"; } }, 1500);
 }
 
 // Gerbe de braises au moment où la carte se retourne
@@ -1277,6 +1277,8 @@ function ouvrirMenu() {
     ${DEMO ? "" : `<div class="champ"><label for="nouveau-mdp">Nouveau mot de passe</label><input id="nouveau-mdp" type="password" autocomplete="new-password" minlength="6"></div>
     <button class="bouton discret" id="changer-mdp">Changer le mot de passe</button>`}
     ${caseReveal()}
+    ${TACTILE ? `<div class="etat-capteur"><span>Mouvement du téléphone : <strong>${{ actif: "actif", refuse: "refusé", absent: "aucun signal" }[etat.gyroEtat] || "pas encore testé"}</strong></span>
+      ${typeof window.DeviceOrientationEvent?.requestPermission === "function" ? `<button class="bouton discret" id="activer-capteur">Autoriser</button>` : ""}</div>` : ""}
     <button class="bouton" id="sortir">${DEMO ? "Quitter la démonstration" : "Se déconnecter"}</button>
     <button class="bouton discret" id="annuler">Fermer</button>
   </div>`;
@@ -1285,6 +1287,11 @@ function ouvrirMenu() {
   f.addEventListener("click", (e) => { if (e.target === f) fermer(); });
   $("#annuler", f).addEventListener("click", fermer);
   brancherCaseReveal(f);
+  $("#activer-capteur", f)?.addEventListener("click", () => {
+    window.DeviceOrientationEvent.requestPermission()
+      .then((r) => { etat.gyro = r === "granted"; etat.gyroEtat = etat.gyro ? "actif" : "refuse"; toast(etat.gyro ? "Les cartes suivront le mouvement du téléphone." : "Autorisation refusée : réglages de Safari › Mouvement et orientation."); fermer(); })
+      .catch(() => toast("L'autorisation n'a pas pu être demandée."));
+  });
   $("#sortir", f).addEventListener("click", async () => { await donnees.deconnexion(); fermer(); location.reload(); });
   $("#changer-mdp", f)?.addEventListener("click", async () => {
     const mdp = $("#nouveau-mdp", f).value;
