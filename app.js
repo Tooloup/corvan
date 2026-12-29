@@ -861,6 +861,9 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "" } = {}) {
   try { await img.decode(); } catch { /* l'image s'affichera quand elle sera prête */ }
 
   requestAnimationFrame(() => voile.classList.add("ouvert"));
+  // tout ce qui bouge derrière le voile est mis en pause : le téléphone ne calcule que la carte
+  document.body.classList.add("carte-ouverte");
+  document.querySelectorAll(".roue-trace").forEach((svg) => svg.pauseAnimations?.());
   const scene = voile.querySelector(".scene");
   const carte3d = voile.querySelector(".carte3d");
   scene.classList.add("monte");
@@ -921,6 +924,8 @@ function fermerCarte(immediat = false) {
   vueOuverte = null;
   document.removeEventListener("keydown", toucheVue);
   document.body.style.overflow = "";
+  document.body.classList.remove("carte-ouverte");
+  document.querySelectorAll(".roue-trace").forEach((svg) => svg.unpauseAnimations?.());
   if (immediat) return v.voile.remove();
   v.voile.classList.remove("ouvert");
   setTimeout(() => v.voile.remove(), 260);
@@ -998,7 +1003,7 @@ function brancherInclinaison(v) {
 
 // Gerbe de braises au moment où la carte se retourne
 function braises(canvas, scene) {
-  const dpr = Math.min(2, devicePixelRatio || 1);
+  const dpr = Math.min(1.5, devicePixelRatio || 1);
   canvas.width = innerWidth * dpr;
   canvas.height = innerHeight * dpr;
   canvas.style.width = innerWidth + "px";

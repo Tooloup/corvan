@@ -176,7 +176,6 @@ main { padding: 6px 16px 24px; }
   display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   background: rgba(22, 18, 16, 0.96); border-top: 1px solid var(--tourbe-3);
   padding-bottom: env(safe-area-inset-bottom);
-  backdrop-filter: blur(6px);
 }
 .nav button {
   height: var(--barre); background: none; border: 0; color: var(--cendre);
@@ -197,15 +196,15 @@ main { padding: 6px 16px 24px; }
 .brume { position: absolute; inset: -20%; pointer-events: none; opacity: 0; transition: opacity 1.2s ease; }
 .voile.ouvert .brume { opacity: 1; }
 .brume span {
-  position: absolute; border-radius: 50%; filter: blur(40px);
-  background: radial-gradient(circle, rgba(170, 30, 26, 0.55), rgba(120, 15, 15, 0) 70%);
+  position: absolute; border-radius: 50%; will-change: transform;
+  background: radial-gradient(circle, rgba(170, 30, 26, 0.5), rgba(150, 22, 20, 0.22) 38%, rgba(120, 15, 15, 0) 70%);
   animation: derive 14s ease-in-out infinite alternate;
 }
 .brume span:nth-child(1) { width: 70vmax; height: 50vmax; left: -10%; top: 55%; }
 .brume span:nth-child(2) { width: 60vmax; height: 45vmax; right: -15%; top: 5%; animation-duration: 18s; animation-delay: -6s; }
 .brume span:nth-child(3) { width: 50vmax; height: 40vmax; left: 20%; top: 30%; animation-duration: 22s; animation-delay: -3s; opacity: 0.6; }
 @keyframes derive { to { transform: translate(8%, -6%) scale(1.15); } }
-.voile.intense .brume span { background: radial-gradient(circle, rgba(200, 40, 30, 0.8), rgba(120, 15, 15, 0) 70%); }
+.voile.intense .brume span { background: radial-gradient(circle, rgba(200, 40, 30, 0.75), rgba(170, 30, 24, 0.32) 38%, rgba(120, 15, 15, 0) 70%); }
 
 .scene {
   position: relative; z-index: 2;
@@ -214,14 +213,14 @@ main { padding: 6px 16px 24px; }
   touch-action: none;
 }
 .inclinaison {
-  transform-style: preserve-3d;
+  transform-style: preserve-3d; will-change: transform;
   transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
   transition: transform 0.5s cubic-bezier(.2, .8, .2, 1);
 }
 .scene.suivi .inclinaison { transition: transform 0.08s linear; }
 .carte3d {
   position: relative; aspect-ratio: var(--ratio-carte);
-  transform-style: preserve-3d;
+  transform-style: preserve-3d; will-change: transform;
   transition: transform 0.75s cubic-bezier(.3, 1.35, .45, 1);
 }
 .carte3d.face-visible { transform: rotateY(180deg); }
@@ -229,7 +228,7 @@ main { padding: 6px 16px 24px; }
   position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden;
   display: grid; place-items: center;
 }
-.carte3d .face > img, .carte3d .face > .dos-corvan { filter: drop-shadow(0 26px 34px rgba(0, 0, 0, 0.7)); }
+.carte3d .face::before { content: ""; position: absolute; left: 6%; right: 6%; top: 10%; bottom: -6%; z-index: -1; border-radius: 18px; background: radial-gradient(ellipse at 50% 60%, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.35) 45%, transparent 72%); }
 .carte3d .face img { width: 100%; height: 100%; object-fit: contain; }
 .carte3d .face .dos-corvan { border-radius: 10px; }
 .carte3d .devant { transform: rotateY(180deg); }
@@ -238,7 +237,7 @@ main { padding: 6px 16px 24px; }
 .scene.flotte .carte3d { animation: flotte 3.4s ease-in-out infinite alternate; }
 .scene.flotte .lueur { opacity: 0.5; animation: halo 3.4s ease-in-out infinite alternate; }
 @keyframes flotte { from { translate: 0 6px; rotate: -1.4deg; } to { translate: 0 -12px; rotate: 1.4deg; } }
-@keyframes halo { from { opacity: 0.3; transform: scale(0.96); } to { opacity: 0.65; transform: scale(1.04); } }
+@keyframes halo { from { opacity: 0.3; } to { opacity: 0.65; } }
 .indice { position: relative; z-index: 2; margin: 22px 0 0; text-align: center; font-family: var(--titre); font-size: 14px; letter-spacing: 0.08em; color: #ffb3a6; text-shadow: 0 0 12px rgba(230, 70, 50, 0.8); opacity: 0; transition: opacity 0.6s; }
 .indice.visible { opacity: 1; animation: respire 2.4s ease-in-out infinite; }
 .indice span { display: block; color: var(--parchemin); margin-bottom: 4px; }
@@ -493,3 +492,9 @@ progress { width: 100%; accent-color: var(--sang-vif); }
   .medaillon .etiquette { font-size: 23px; }
   .hub::before, .hub::after { width: 30%; }
 }
+
+/* performances : pendant qu'une carte est ouverte, rien ne s'anime derrière le voile */
+body.carte-ouverte .app *, body.carte-ouverte .app *::before, body.carte-ouverte .app *::after { animation-play-state: paused !important; }
+body.carte-ouverte .roue-trace .echo, body.carte-ouverte .roue-trace .brume, body.carte-ouverte .hub::before, body.carte-ouverte .hub::after { visibility: hidden; }
+/* sur écran tactile, le reflet se passe du mode de fusion (coûteux pendant l'inclinaison) */
+@media (hover: none) { .reflet { mix-blend-mode: normal; background: radial-gradient(circle at var(--gx, 50%) var(--gy, 30%), rgba(255, 245, 225, 0.22), transparent 55%); } }
