@@ -528,3 +528,11 @@ body:has(.barre-selection) main { padding-bottom: 96px; }
 .etat-capteur { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 16px; color: var(--parchemin-2); }
 .etat-capteur strong { color: var(--parchemin); font-weight: 500; }
 .etat-capteur .bouton { padding: 6px 12px; font-size: 15px; }
+
+/* certains téléphones (Chrome Android) laissent voir la face arrière malgré backface-visibility :
+   la face cachée est masquée pour de bon, à mi-retournement */
+.carte3d .face { transition: visibility 0s linear 0.3s; }
+.carte3d.face-visible .dos { visibility: hidden; }
+.carte3d:not(.face-visible) .devant { visibility: hidden; }
+.carte3d .dos { transform: translateZ(0.5px); }
+.carte3d .devant { transform: rotateY(180deg) translateZ(0.5px); }
