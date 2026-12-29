@@ -12,6 +12,18 @@ const ONGLETS_JOUEUR = [
   { id: "Aventure", icone: "i-carte" },
   { id: "Aide de jeu", icone: "i-livre" },
 ];
+// raccourcis « en partie » : chaque moment rassemble des rayons de plusieurs onglets
+const MOMENTS = [
+  { id: "combat", libelle: "En combat", icone: "i-epee", sous: ["Armes et équipements", "Caractéristiques des armes", "Actions de combat", "Règles · Combat", "Règles · Dégâts et santé", "Blessures critiques", "Règles · États", "Magie"] },
+  { id: "voyage", libelle: "En voyage", icone: "i-chemin", sous: ["Activités d'exploration", "Règles · Voyages", "Objets d'aventure", "Marchandises", "Lieux", "Rencontres", "Incidents"] },
+  { id: "repos", libelle: "Au repos et au fort", icone: "i-feu", sous: ["Recettes", "Forteresse", "Règles · Forteresse", "Règles · Progression", "Marchandises"] },
+  { id: "perso", libelle: "Mon personnage", icone: "i-perso", sous: ["Peuple", "Profession", "Compétences", "Talents", "Magie", "Règles · Personnage", "Règles · Attributs"] },
+  { id: "butin", libelle: "Ce que j'ai trouvé", icone: "i-coffre", sous: ["Trouvailles", "Artefacts", "Bric-à-brac", "Objets magiques inutiles", "Souvenirs", "Documents"] },
+];
+const momentDe = (id) => MOMENTS.find((m) => m.id === id);
+// « Règles » regroupe tous les rayons « Règles · chapitre »
+const dansSous = (c, sous) => !sous || sous === "Tout" || (c.sous_onglet || "Divers") === sous || (sous === "Règles" && c.sous_onglet?.startsWith("Règles · "));
+
 const ONGLETS_MJ = [
   { id: "catalogue", libelle: "Catalogue", icone: "i-paquet" },
   { id: "joueurs", libelle: "Joueurs", icone: "i-gens" },
@@ -29,9 +41,10 @@ const etat = {
   vues: new Set(),
   onglet: "Personnage",
   sous: "Tout",
+  moment: null,
   recherche: "",
   vueMJ: "catalogue",
-  filtreMJ: { onglet: "Tout", sous: "", scenario: "" },
+  filtreMJ: { onglet: "Tout", sous: "", scenario: "", moment: "" },
   limite: 150,
 };
 
@@ -382,31 +395,121 @@ function rendre() {
     ? ONGLETS_MJ.map((o) => `<button data-nav="${o.id}" ${etat.vueMJ === o.id ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.libelle}</span></button>`).join("")
     : ONGLETS_JOUEUR.map((o) => {
       const n = cartesOnglet(o.id).filter(estNouvelle).length;
-      return `<button data-nav="${o.id}" ${etat.onglet === o.id ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.id}</span>${n ? `<span class="pastille" aria-label="${n} nouvelles">${n}</span>` : ""}</button>`;
+      return `<button data-nav="${o.id}" ${etat.onglet === o.id && !etat.moment ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.id}</span>${n ? `<span class="pastille" aria-label="${n} nouvelles">${n}</span>` : ""}</button>`;
     }).join("");
   RACINE.innerHTML = `
     ${DEMO ? `<div class="bandeau-demo">${estMJ() ? "Démonstration MJ : les modifications ne sont pas enregistrées." : "Démonstration :"}
       ${estMJ() ? "" : `<button class="lien" id="demo-scan">Simuler un scan NFC</button><button class="lien" id="demo-don">Simuler un don du MJ</button>`}</div>` : ""}
     <div class="app">
       <header class="entete">
-        <div class="entete-ligne">${sceau()}<h1>Le Corvan</h1><button class="qui" id="menu">${echap(nom)}${estMJ() ? " · MJ" : ""}</button></div>
+        <div class="entete-ligne">${avecRayon() ? `<button class="ouvre-rayon" id="ouvre-rayon" aria-label="Ouvrir les rayons">${icone("i-rayon")}</button>` : ""}${sceau()}<h1>Le Corvan</h1><button class="qui" id="menu">${echap(nom)}${estMJ() ? " · MJ" : ""}</button></div>
         <div id="outils"></div>
       </header>
+      ${avecRayon() ? `<aside class="rayon rayonnage" aria-label="Rayons">${rendreRayon()}</aside>` : ""}
       <main id="contenu"></main>
       <nav class="nav" aria-label="Sections">${nav}</nav>
     </div>`;
   RACINE.querySelectorAll("[data-nav]").forEach((b) => b.addEventListener("click", () => {
-    if (estMJ()) etat.vueMJ = b.dataset.nav; else { etat.onglet = b.dataset.nav; etat.sous = "Tout"; }
+    if (estMJ()) etat.vueMJ = b.dataset.nav; else { etat.onglet = b.dataset.nav; etat.sous = "Tout"; etat.moment = null; }
     etat.limite = 150;
     rendre();
     scrollTo({ top: 0 });
   }));
   $("#menu").addEventListener("click", ouvrirMenu);
+  $("#ouvre-rayon")?.addEventListener("click", ouvrirTiroir);
+  brancherRayon(RACINE.querySelector(".rayon"));
   $("#demo-scan")?.addEventListener("click", () => scanner(api.prochaineCarte("nfc")));
   $("#demo-don")?.addEventListener("click", () => api.donSimule());
   rendreOutils();
   rendreContenu();
 }
+
+// ---------------------------------------------------------------------
+//  Rayons latéraux : catégories (rayonnage) et moments de la partie
+// ---------------------------------------------------------------------
+const avecRayon = () => !estMJ() || etat.vueMJ === "catalogue";
+const cartesVisibles = () => [...etat.cartes.values()].filter((c) => etat.main.has(c.id) || c.acces === "aide");
+const baseRayon = () => (estMJ() ? [...etat.cartes.values()] : cartesVisibles());
+
+function selectionActuelle() {
+  if (estMJ()) { const f = etat.filtreMJ; return { onglet: f.onglet, sous: f.sous || "Tout", moment: f.moment || null }; }
+  return { onglet: etat.onglet, sous: etat.sous, moment: etat.moment };
+}
+
+function rendreRayon() {
+  const base = estMJ() ? baseRayon() : null;
+  const sel = selectionActuelle();
+  const item = (attrs, libelle, n, actif, cls = "") =>
+    `<button class="rayon-item${cls}${n ? "" : " sans"}" ${attrs} ${actif ? 'aria-current="true"' : ""}><span>${echap(libelle)}</span><span class="n">${n}</span></button>`;
+  const sections = ONGLETS_JOUEUR.map((o) => {
+    const cs = estMJ() ? base.filter((c) => c.onglet === o.id) : cartesOnglet(o.id);
+    const compte = new Map();
+    for (const c of cs) { const k = c.sous_onglet || "Divers"; compte.set(k, (compte.get(k) || 0) + 1); }
+    const simples = [...compte].filter(([k]) => !k.startsWith("Règles · ")).sort((a, b) => a[0].localeCompare(b[0], "fr"));
+    const regles = [...compte].filter(([k]) => k.startsWith("Règles · ")).sort((a, b) => a[0].localeCompare(b[0], "fr"));
+    const ici = !sel.moment && sel.onglet === o.id;
+    const nouvelles = estMJ() ? 0 : cs.filter(estNouvelle).length;
+    const nbRegles = regles.reduce((t, [, n]) => t + n, 0);
+    return `<details class="rayon-onglet" ${ici || estMJ() && sel.onglet === "Tout" && o.id === "Personnage" ? "open" : ""}>
+      <summary>${icone(o.icone)}<span>${o.id}</span>${nouvelles ? `<span class="pastille">${nouvelles}</span>` : `<span class="n">${cs.length}</span>`}</summary>
+      ${item(`data-r-o="${o.id}" data-r-s="Tout"`, "Tout voir", cs.length, ici && sel.sous === "Tout", " tout")}
+      ${simples.map(([k, n]) => item(`data-r-o="${o.id}" data-r-s="${echap(k)}"`, k, n, ici && sel.sous === k)).join("")}
+      ${regles.length ? `<details class="rayon-sous" ${ici && (sel.sous === "Règles" || sel.sous.startsWith("Règles · ")) ? "open" : ""}>
+        <summary><span>Règles</span><span class="n">${nbRegles}</span></summary>
+        ${item(`data-r-o="${o.id}" data-r-s="Règles"`, "Toutes les règles", nbRegles, ici && sel.sous === "Règles", " tout")}
+        ${regles.map(([k, n]) => item(`data-r-o="${o.id}" data-r-s="${echap(k)}"`, k.replace(/^Règles · /, ""), n, ici && sel.sous === k)).join("")}
+      </details>` : ""}
+    </details>`;
+  }).join("");
+  const toutes = estMJ() ? base : cartesVisibles();
+  const moments = MOMENTS.map((m) => {
+    const n = toutes.filter((c) => m.sous.includes(c.sous_onglet)).length;
+    return `<button class="rayon-moment${n ? "" : " sans"}" data-r-m="${m.id}" ${sel.moment === m.id ? 'aria-current="true"' : ""}>${icone(m.icone)}<span>${m.libelle}</span><span class="n">${n}</span></button>`;
+  }).join("");
+  return `<h2 class="rayon-titre">Rayonnage</h2>${sections}
+    <h2 class="rayon-titre">En partie</h2><div class="rayon-moments">${moments}</div>`;
+}
+
+function choisirRayon(d) {
+  if (estMJ()) {
+    const f = etat.filtreMJ;
+    etat.vueMJ = "catalogue";
+    f.moment = d.rM || "";
+    f.onglet = d.rM ? "Tout" : d.rO;
+    f.sous = d.rM || d.rS === "Tout" ? "" : d.rS;
+  } else {
+    etat.moment = d.rM || null;
+    if (!d.rM) { etat.onglet = d.rO; etat.sous = d.rS; }
+  }
+  etat.limite = 150;
+  fermerTiroir();
+  rendre();
+  scrollTo({ top: 0 });
+}
+
+function brancherRayon(zone) {
+  zone?.querySelectorAll("[data-r-o], [data-r-m]").forEach((b) => b.addEventListener("click", () => choisirRayon(b.dataset)));
+}
+
+function ouvrirTiroir() {
+  const t = document.createElement("div");
+  t.className = "tiroir";
+  t.innerHTML = `<div class="tiroir-panneau rayonnage" role="dialog" aria-modal="true" aria-label="Rayons">
+    <button class="fermer-tiroir" aria-label="Fermer">${icone("i-fermer")}</button>${rendreRayon()}</div>`;
+  document.body.appendChild(t);
+  requestAnimationFrame(() => t.classList.add("ouvert"));
+  t.addEventListener("click", (e) => { if (e.target === t) fermerTiroir(); });
+  $(".fermer-tiroir", t).addEventListener("click", fermerTiroir);
+  brancherRayon(t);
+  $(".rayon-item[aria-current], .rayon-moment[aria-current], .fermer-tiroir", t)?.focus({ preventScroll: true });
+}
+function fermerTiroir() {
+  const t = $(".tiroir");
+  if (!t) return;
+  t.classList.remove("ouvert");
+  setTimeout(() => t.remove(), MOUVEMENT_REDUIT ? 0 : 260);
+}
+addEventListener("keydown", (e) => { if (e.key === "Escape" && $(".tiroir")) fermerTiroir(); });
 
 function rendreOutils() {
   const o = $("#outils");
@@ -432,16 +535,17 @@ function rendreFiltres() {
     const scen = [...new Set(toutes.map((c) => c.scenario).filter(Boolean))].sort();
     zone.innerHTML = `
       <div class="filtres">${["Tout", ...ONGLETS_JOUEUR.map((x) => x.id)].map((x) =>
-        `<button class="puce" data-o="${x}" aria-pressed="${f.onglet === x}">${x}</button>`).join("")}</div>
+        `<button class="puce" data-o="${x}" aria-pressed="${f.onglet === x && !f.moment}">${x}</button>`).join("")}</div>
       <div class="filtres-mj">
         <select id="f-sous" aria-label="Sous-catégorie"><option value="">Toutes les catégories</option>${sous.map((s) => `<option ${s === f.sous ? "selected" : ""}>${echap(s)}</option>`).join("")}</select>
         <select id="f-scen" aria-label="Scénario"><option value="">Tous les scénarios</option>${scen.map((s) => `<option ${s === f.scenario ? "selected" : ""}>${echap(s)}</option>`).join("")}</select>
       </div>`;
-    zone.querySelectorAll("[data-o]").forEach((b) => b.addEventListener("click", () => { f.onglet = b.dataset.o; f.sous = ""; etat.limite = 150; rendreFiltres(); rendreContenu(); }));
-    $("#f-sous").addEventListener("change", (e) => { f.sous = e.target.value; etat.limite = 150; rendreContenu(); });
+    zone.querySelectorAll("[data-o]").forEach((b) => b.addEventListener("click", () => { f.onglet = b.dataset.o; f.sous = ""; f.moment = ""; etat.limite = 150; rendre(); }));
+    $("#f-sous").addEventListener("change", (e) => { f.sous = e.target.value; f.moment = ""; etat.limite = 150; rendre(); });
     $("#f-scen").addEventListener("change", (e) => { f.scenario = e.target.value; etat.limite = 150; rendreContenu(); });
     return;
   }
+  if (etat.moment) { zone.innerHTML = ""; return; }
   const liste = filtrerRecherche(cartesOnglet(etat.onglet));
   const compte = new Map();
   for (const c of liste) compte.set(c.sous_onglet || "Divers", (compte.get(c.sous_onglet || "Divers") || 0) + 1);
@@ -456,12 +560,14 @@ function rendreFiltres() {
 function vignette(c, { qte } = {}) {
   const nouvelle = estNouvelle(c);
   const cle = vignetteDe(c);
-  const image = nouvelle
-    ? (c.dos_commun ? `<img src="${urlImage(c.dos_commun, "t")}" alt="" loading="lazy">` : `<div class="dos-corvan">${sceau("")}</div>`)
+  // une carte non révélée montre son recto (ou le dos commun de sa catégorie) ; le reveal dévoile le verso
+  const cache = nouvelle && c.dos_commun;
+  const image = cache
+    ? `<img src="${urlImage(c.dos_commun, "t")}" alt="" loading="lazy">`
     : cle ? `<img src="${urlImage(cle, "t")}" alt="" loading="lazy" decoding="async">` : `<div class="dos-corvan">${sceau("")}</div>`;
   return `<button class="vignette${nouvelle ? " nouvelle" : ""}" data-carte="${c.id}">
     <span class="cadre">${image}${qte > 1 ? `<span class="qte">×${qte}</span>` : ""}</span>
-    <span class="nom">${nouvelle ? "Carte non révélée" : echap(c.nom)}</span>
+    <span class="nom">${cache ? "Carte non révélée" : echap(c.nom)}</span>
   </button>`;
 }
 
@@ -480,6 +586,7 @@ function rendreContenu() {
     if (etat.vueMJ === "reglages") return rendreReglages(zone);
     return rendreCatalogue(zone);
   }
+  if (etat.moment) return rendreMoment(zone);
   let liste = filtrerRecherche(cartesOnglet(etat.onglet));
   if (!liste.length) {
     zone.innerHTML = etat.recherche
@@ -487,7 +594,7 @@ function rendreContenu() {
       : `<p class="vide"><strong>Rien ici pour l'instant</strong>Scanne la puce d'une carte avec ton téléphone, ou attends que le MJ t'en confie une.</p>`;
     return;
   }
-  if (etat.sous !== "Tout") liste = liste.filter((c) => (c.sous_onglet || "Divers") === etat.sous);
+  liste = liste.filter((c) => dansSous(c, etat.sous));
   const groupes = new Map();
   for (const c of liste) {
     const g = etat.onglet === "Aventure" && c.scenario ? `${c.scenario} — ${c.sous_onglet}` : (c.sous_onglet || "Divers");
@@ -497,6 +604,17 @@ function rendreContenu() {
   zone.innerHTML = [...groupes].map(([g, cs]) =>
     `${groupes.size > 1 ? `<h2 class="groupe-titre">${echap(g.replace(/^Règles · /, "Règles : "))}</h2>` : ""}
      <div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`).join("");
+  brancherVignettes(zone);
+}
+
+function rendreMoment(zone) {
+  const m = momentDe(etat.moment);
+  const liste = filtrerRecherche(cartesVisibles()).filter((c) => m.sous.includes(c.sous_onglet)).sort((a, b) => a.ordre - b.ordre);
+  const groupes = m.sous.map((s) => [s, liste.filter((c) => c.sous_onglet === s)]).filter(([, cs]) => cs.length);
+  zone.innerHTML = `<h2 class="moment-titre">${icone(m.icone)}${echap(m.libelle)}</h2>` + (groupes.length
+    ? groupes.map(([g, cs]) => `<h3 class="groupe-titre">${echap(g.replace(/^Règles · /, "Règles : "))}</h3>
+        <div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`).join("")
+    : `<p class="vide"><strong>Rien pour ce moment</strong>Les cartes que tu recevras pour ${echap(m.libelle.toLowerCase())} apparaîtront ici.</p>`);
   brancherVignettes(zone);
 }
 
@@ -516,7 +634,19 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "" } = {}) {
   voile.setAttribute("role", "dialog");
   voile.setAttribute("aria-modal", "true");
   voile.setAttribute("aria-label", carte.nom);
-  const dos = carte.dos_commun ? `<img src="${urlImage(carte.dos_commun)}" alt="">` : `<div class="dos-corvan">${sceau("")}</div>`;
+  // Face montrée avant le reveal, et page dévoilée par le retournement :
+  //  - dos commun de la catégorie (Trouvailles…) -> on dévoile le recto ;
+  //  - sinon le recto -> on dévoile le verso ;
+  //  - carte à une seule face -> dos du Corvan, puis la face.
+  let pageReveal = 0;
+  let dos = `<div class="dos-corvan">${sceau("")}</div>`;
+  if (carte.dos_commun) {
+    dos = `<img src="${urlImage(carte.dos_commun)}" alt="">`;
+  } else if (v.faces.length > 1) {
+    const iVerso = v.faces.findIndex((f, i) => i > 0 && f.face.startsWith("verso"));
+    pageReveal = iVerso > 0 ? iVerso : 1;
+    dos = `<img src="${urlImage(v.faces[0].cle)}" alt="${echap(carte.nom)}, recto">`;
+  }
   voile.innerHTML = `
     <div class="brume" aria-hidden="true"><span></span><span></span><span></span></div>
     <canvas class="braises" aria-hidden="true"></canvas>
@@ -532,13 +662,14 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "" } = {}) {
           <div class="reflet"></div>
         </div>
       </div>
+      <p class="indice">${annonce ? `<span>${echap(annonce)}</span>` : ""}Touche la carte pour la révéler</p>
       <div class="legende">
         ${annonce ? `<p class="annonce">${echap(annonce)}</p>` : ""}
         <h2>${echap(carte.nom)}</h2>
         <p class="meta">${echap([carte.sous_onglet?.replace(/^Règles · /, "Règles : "), carte.scenario].filter(Boolean).join(", "))}</p>
         <div class="pages"></div>
       </div>
-      <div class="actions-carte"></div>
+      <div class="actions-carte attente"></div>
       ${estMJ() ? `<div class="panneau-mj"></div>` : ""}
     </div>`;
   document.body.appendChild(voile);
@@ -553,16 +684,34 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "" } = {}) {
   brancherInclinaison(v);
 
   const img = voile.querySelector(".devant img");
-  await afficherPage(v, 0, false);
+  await afficherPage(v, pageReveal, false);
+  try { await v.voile.querySelector(".dos img")?.decode(); } catch { /* */ }
   try { await img.decode(); } catch { /* l'image s'affichera quand elle sera prête */ }
 
   requestAnimationFrame(() => voile.classList.add("ouvert"));
   const scene = voile.querySelector(".scene");
   const carte3d = voile.querySelector(".carte3d");
   scene.classList.add("monte");
-  await attendre(mode === "drame" ? 600 : 380);
+  v.mode = mode;
+  v.revele = false;
+  await attendre(380);
   if (vueOuverte !== v) return;
-  if (mode === "drame") {
+  scene.classList.remove("monte");
+  // la carte flotte, face recto, jusqu'à ce que le joueur la touche
+  scene.classList.add("flotte");
+  voile.querySelector(".indice").classList.add("visible");
+  voile.querySelector(".fermer").focus({ preventScroll: true });
+}
+
+async function reveler(v) {
+  if (v.revele || v.enCours) return;
+  v.enCours = true;
+  const { voile, carte } = v;
+  const scene = voile.querySelector(".scene");
+  const carte3d = voile.querySelector(".carte3d");
+  scene.classList.remove("flotte");
+  voile.querySelector(".indice").classList.remove("visible");
+  if (v.mode === "drame") {
     voile.classList.add("intense");
     scene.classList.add("tremble");
     await attendre(560);
@@ -570,20 +719,27 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "" } = {}) {
   }
   carte3d.classList.add("face-visible");
   scene.classList.add("eclat");
-  if (mode === "drame" && !MOUVEMENT_REDUIT) setTimeout(() => braises(voile.querySelector("canvas.braises"), scene), 260);
+  if (v.mode === "drame" && !MOUVEMENT_REDUIT) setTimeout(() => braises(voile.querySelector("canvas.braises"), scene), 260);
   await attendre(520);
-  scene.classList.remove("eclat", "monte");
+  scene.classList.remove("eclat");
   voile.classList.remove("intense");
+  v.revele = true;
+  v.enCours = false;
+  if (vueOuverte !== v) return;
   voile.querySelector(".legende").classList.add("visible");
-  if (!estMJ() && etat.main.has(id) && !etat.vues.has(id)) { marquerVue(id); rendre(); }
+  voile.querySelector(".actions-carte").classList.remove("attente");
+  if (!estMJ() && etat.main.has(carte.id) && !etat.vues.has(carte.id)) { marquerVue(carte.id); rendre(); }
   if (estMJ()) rendrePanneauMJ(v);
-  voile.querySelector(".fermer").focus({ preventScroll: true });
 }
+
+// un toucher : révèle la carte, puis passe d'une face à l'autre
+const toucher = (v) => (v.revele ? pageSuivante(v, 1) : reveler(v));
 
 function toucheVue(e) {
   if (!vueOuverte) return;
   if (e.key === "Escape") fermerCarte();
-  if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); pageSuivante(vueOuverte, 1); }
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toucher(vueOuverte); }
+  if (e.key === "ArrowRight") pageSuivante(vueOuverte, 1);
   if (e.key === "ArrowLeft") pageSuivante(vueOuverte, -1);
 }
 
@@ -626,7 +782,7 @@ async function afficherPage(v, n, anime = true) {
     : "";
   $("#tourner", actions)?.addEventListener("click", () => pageSuivante(v, 1));
 }
-const pageSuivante = (v, d) => v.faces.length > 1 && afficherPage(v, v.page + d);
+const pageSuivante = (v, d) => v.revele && v.faces.length > 1 && afficherPage(v, v.page + d);
 
 function brancherInclinaison(v) {
   const scene = v.voile.querySelector(".scene");
@@ -659,7 +815,7 @@ function brancherInclinaison(v) {
     if (appui || e.pointerType === "mouse") { scene.classList.add("suivi"); appliquer(e); }
   });
   const fin = (e) => {
-    if (appui && !appui.bouge && performance.now() - appui.t < 400 && e.type === "pointerup") pageSuivante(v, 1);
+    if (appui && !appui.bouge && performance.now() - appui.t < 400 && e.type === "pointerup") toucher(v);
     appui = null;
     if (e.pointerType !== "mouse" || e.type === "pointerleave") repos();
   };
@@ -746,7 +902,8 @@ function ouvrirMenu() {
 function cartesCatalogue() {
   const f = etat.filtreMJ;
   let l = [...etat.cartes.values()].filter((c) =>
-    (f.onglet === "Tout" || c.onglet === f.onglet) && (!f.sous || c.sous_onglet === f.sous) && (!f.scenario || c.scenario === f.scenario));
+    (f.onglet === "Tout" || c.onglet === f.onglet) && dansSous(c, f.sous) && (!f.scenario || c.scenario === f.scenario)
+    && (!f.moment || momentDe(f.moment).sous.includes(c.sous_onglet)));
   return filtrerRecherche(l).sort((a, b) => a.ordre - b.ordre);
 }
 
