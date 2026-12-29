@@ -1,0 +1,16 @@
+# Garde la base Supabase gratuite éveillée (elle s'endort après 7 jours sans activité).
+name: Réveil de Supabase
+on:
+  schedule:
+    - cron: "17 6 */3 * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Appel de la fonction ping
+        run: |
+          URL=$(node -e "global.window={};require('./config.js');process.stdout.write(window.CORVAN_CONFIG.supabaseUrl)")
+          CLE=$(node -e "global.window={};require('./config.js');process.stdout.write(window.CORVAN_CONFIG.supabaseAnonKey)")
+          curl -sf -X POST "$URL/rest/v1/rpc/ping" -H "apikey: $CLE" -H "Content-Type: application/json" -d '{}'

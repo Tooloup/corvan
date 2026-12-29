@@ -616,6 +616,7 @@ async function afficherPage(v, n, anime = true) {
     img.src = src;
   }
   img.alt = `${v.carte.nom}, ${libellePage(fs[v.page]).toLowerCase()}`;
+  v.voile.querySelector(".reflet").style.setProperty("--masque", `url("${src}")`);
   const pages = v.voile.querySelector(".pages");
   pages.innerHTML = fs.length > 1 ? fs.map((f, i) => `<button aria-label="${libellePage(f)}" aria-current="${i === v.page}" data-p="${i}"></button>`).join("") : "";
   pages.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", () => afficherPage(v, +b.dataset.p)));

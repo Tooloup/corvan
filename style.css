@@ -119,19 +119,23 @@ main { padding: 6px 16px 24px; }
 }
 .vignette { background: none; border: 0; padding: 0; text-align: left; color: inherit; display: grid; gap: 6px; content-visibility: auto; contain-intrinsic-size: 104px 200px; }
 .vignette .cadre {
-  position: relative; aspect-ratio: 0.6; border-radius: 5px; overflow: hidden;
-  background: var(--tourbe-2); box-shadow: 0 1px 0 rgba(255, 240, 210, 0.05), 0 6px 14px rgba(0, 0, 0, 0.45);
+  position: relative; aspect-ratio: 0.6; display: grid; place-items: center;
 }
-.vignette .cadre img { width: 100%; height: 100%; object-fit: cover; }
+.vignette .cadre > img, .vignette .cadre > .dos-corvan { filter: drop-shadow(0 6px 9px rgba(0, 0, 0, 0.55)); }
+.vignette .cadre img { width: 100%; height: 100%; object-fit: contain; }
+.vignette .cadre .dos-corvan { border-radius: 6px; }
 .vignette .nom { font-size: 15px; line-height: 1.2; color: var(--parchemin-2); overflow-wrap: anywhere; }
 .vignette .qte {
   position: absolute; right: 5px; bottom: 5px; background: rgba(28, 23, 20, 0.85); border: 1px solid var(--or);
   color: var(--parchemin); font-size: 14px; border-radius: 999px; padding: 0 7px;
 }
 /* une carte jamais vue reste face cachée et pulse doucement */
-.vignette.nouvelle .cadre { box-shadow: 0 0 0 1px var(--sang-vif), 0 0 18px rgba(192, 50, 42, 0.45); animation: pouls 2.6s ease-in-out infinite; }
+.vignette.nouvelle .cadre > * { animation: pouls 2.6s ease-in-out infinite; }
 .vignette.nouvelle .nom { color: var(--parchemin); }
-@keyframes pouls { 50% { box-shadow: 0 0 0 1px var(--sang-vif), 0 0 30px rgba(192, 50, 42, 0.7); } }
+@keyframes pouls {
+  0%, 100% { filter: drop-shadow(0 0 1px var(--sang-vif)) drop-shadow(0 0 10px rgba(192, 50, 42, 0.45)); }
+  50% { filter: drop-shadow(0 0 1px var(--sang-vif)) drop-shadow(0 0 22px rgba(192, 50, 42, 0.8)); }
+}
 
 .vide { text-align: center; color: var(--cendre); padding: 48px 12px; max-width: 34ch; margin: 0 auto; }
 .vide strong { display: block; color: var(--parchemin-2); font-family: var(--titre); font-weight: 500; font-size: 18px; margin-bottom: 6px; }
@@ -207,14 +211,15 @@ main { padding: 6px 16px 24px; }
 .carte3d.face-visible { transform: rotateY(180deg); }
 .carte3d .face {
   position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden;
-  border-radius: 10px; overflow: hidden;
-  box-shadow: 0 30px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 235, 200, 0.06);
-  background: var(--tourbe-2);
+  display: grid; place-items: center;
 }
-.carte3d .face img { width: 100%; height: 100%; object-fit: contain; background: #120d0b; }
+.carte3d .face > img, .carte3d .face > .dos-corvan { filter: drop-shadow(0 26px 34px rgba(0, 0, 0, 0.7)); }
+.carte3d .face img { width: 100%; height: 100%; object-fit: contain; }
+.carte3d .face .dos-corvan { border-radius: 10px; }
 .carte3d .devant { transform: rotateY(180deg); }
 .reflet {
-  position: absolute; inset: 0; border-radius: 10px; pointer-events: none; mix-blend-mode: soft-light;
+  position: absolute; inset: 0; pointer-events: none; mix-blend-mode: soft-light; transform: translateZ(2px);
+  -webkit-mask: var(--masque) center / contain no-repeat; mask: var(--masque) center / contain no-repeat;
   background: radial-gradient(circle at var(--gx, 50%) var(--gy, 30%), rgba(255, 245, 225, 0.55), transparent 55%);
   opacity: var(--go, 0); transition: opacity 0.3s;
 }
