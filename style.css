@@ -323,8 +323,9 @@ progress { width: 100%; accent-color: var(--sang-vif); }
   .nav { top: 0; right: auto; width: 96px; grid-auto-flow: row; grid-auto-rows: 84px; align-content: center; border-top: 0; border-right: 1px solid var(--tourbe-3); }
   .nav button { height: 84px; }
   .nav button[aria-current="page"]::before { top: 22%; bottom: 22%; left: 0; right: auto; width: 2px; height: auto; }
-  .entete, main { max-width: 1180px; margin: 0 auto; }
+  .entete, main { max-width: 1900px; margin: 0 auto; }
   .grille { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 18px; }
+  .app:has(.rayon) .entete, .app:has(.rayon) main { margin-left: 0; padding-left: 28px; padding-right: 28px; }
   .toast { bottom: 24px; }
 }
 
@@ -468,3 +469,27 @@ progress { width: 100%; accent-color: var(--sang-vif); }
 .roue-trace.cadeau .echo { --trait: #d23a30; --sceau: #d23a30; }
 .roue-centre.cadeau { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: calc(var(--R) * 1.1); height: calc(var(--R) * 1.1); border-radius: 50%; background: none; border: 0; padding: 0; cursor: pointer; pointer-events: auto; }
 .roue-centre.cadeau:focus-visible { outline: 2px solid var(--or); outline-offset: 4px; }
+
+/* sur l'accueil, le carrefour occupe toute la largeur de l'écran */
+@media (min-width: 900px) {
+  .app:has(.hub) .entete, .app:has(.hub) main { max-width: none; }
+  .app:has(.hub) .entete { padding-left: 28px; padding-right: 28px; }
+  .app:has(.hub) main { padding: 0; }
+  .hub { margin: 0; min-height: calc(100dvh - 62px); }
+  .bandeau-demo ~ .app .hub { min-height: calc(100dvh - 96px); }
+  .hub::before { left: 3%; width: 32%; top: 6%; bottom: 4%; }
+  .hub::after { right: 3%; width: 32%; top: 6%; bottom: 4%; }
+}
+@media (min-width: 1600px) {
+  .hub { --R: 250px; --disque: 90px; }
+  .medaillon .etiquette { font-size: 20px; }
+  .hub-legende strong { font-size: 28px; }
+  .hub-legende span { font-size: 18px; }
+  .hub-stats { right: 48px; top: 34px; }
+  .hub-stats dd { font-size: 38px; }
+}
+@media (min-width: 2200px) {
+  .hub { --R: 310px; --disque: 108px; }
+  .medaillon .etiquette { font-size: 23px; }
+  .hub::before, .hub::after { width: 30%; }
+}

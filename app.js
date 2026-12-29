@@ -687,7 +687,8 @@ function rendreHub(zone) {
   const nouvelles = estMJ() ? 0 : [...etat.main.keys()].filter((id) => !etat.vues.has(id)).length;
   const pas = 360 / DESTINATIONS.length;
   const cote = (a) => (a < 10 || a > 350 ? "haut" : Math.abs(a - 180) < 10 ? "bas" : a < 180 ? "droite" : "gauche");
-  const fonds = [infos[0].image, infos[1].image].map((k) => (k ? `url('${urlImage(k)}')` : "none"));
+  const images = [...new Set([...infos.map((x) => x.image), ...base.slice(0, 60).map(vignetteDe)].filter(Boolean))];
+  const fonds = [images[0], images[1] || images[0]].map((k) => (k ? `url('${urlImage(k)}')` : "none"));
   const sel = Math.min(etat.hubSel ?? 0, DESTINATIONS.length - 1);
   // animations SVG (SMIL) : le dessin grandit depuis son centre (0,0) puis se rétracte ; rien si l'on a demandé moins de mouvement
   const anim = (x) => (MOUVEMENT_REDUIT ? "" : x);
