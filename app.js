@@ -769,7 +769,8 @@ function brancherVignettes(zone) {
       return;
     }
     const id = b.dataset.carte;
-    ouvrirCarte(id, { mode: estNouvelle(etat.cartes.get(id)) ? "drame" : "doux" });
+    const liste = [...new Set([...zone.querySelectorAll("[data-carte]")].map((x) => x.dataset.carte))];
+    ouvrirCarte(id, { mode: estNouvelle(etat.cartes.get(id)) ? "drame" : "doux", liste });
   }));
 }
 
@@ -905,7 +906,7 @@ function rendreHub(zone) {
     legende.querySelector("span").textContent = "Touche le sceau pour la découvrir";
     legende.querySelector("b").textContent = "";
   }
-  $("#centre-cadeau", zone)?.addEventListener("click", () => demanderGyroscope() || ouvrirCarte(cadeaux[0], { mode: "drame", annonce: "Le MJ te confie une carte" }));
+  $("#centre-cadeau", zone)?.addEventListener("click", () => demanderGyroscope() || ouvrirCarte(cadeaux[0], { mode: "drame", annonce: "Le MJ te confie une carte", liste: cadeaux }));
   meds.forEach((m, i) => {
     m.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") choisir(i); });
     m.addEventListener("focus", () => choisir(i));
@@ -937,11 +938,13 @@ function rendreMoment(zone) {
 // ---------------------------------------------------------------------
 let vueOuverte = null;
 
-async function ouvrirCarte(id, { mode = "doux", annonce = "" } = {}) {
+async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depuis = "" } = {}) {
   const carte = etat.cartes.get(id);
   if (!carte) return;
-  fermerCarte(true);
-  const v = { carte, versionMJ: false, page: 0, faces: facesDe(carte) };
+  // en glissant d'une carte à l'autre, l'ancienne vue reste affichée jusqu'à ce que la nouvelle soit prête
+  const ancienne = depuis ? detacherVue() : (fermerCarte(true), null);
+  const index = liste ? liste.indexOf(id) : -1;
+  const v = { carte, versionMJ: false, page: 0, faces: facesDe(carte), liste: index >= 0 && liste.length > 1 ? liste : null, index };
   vueOuverte = v;
   const voile = document.createElement("div");
   voile.className = "voile";
@@ -967,6 +970,7 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "" } = {}) {
     <button class="fermer" aria-label="Fermer">${icone("i-fermer")}</button>
     <div class="colonne-vue">
       <div class="scene">
+        ${eventail(v)}
         <div class="lueur"></div>
         <div class="inclinaison">
           <div class="carte3d">
@@ -1002,13 +1006,17 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "" } = {}) {
   try { await v.voile.querySelector(".dos img")?.decode(); } catch { /* */ }
   try { await img.decode(); } catch { /* l'image s'affichera quand elle sera prête */ }
 
-  requestAnimationFrame(() => voile.classList.add("ouvert"));
+  if (depuis) {
+    voile.classList.add("ouvert", "sans-fondu");
+    ancienne?.remove();
+  } else requestAnimationFrame(() => voile.classList.add("ouvert"));
+  brancherEventail(v);
   // tout ce qui bouge derrière le voile est mis en pause : le téléphone ne calcule que la carte
   document.body.classList.add("carte-ouverte");
   document.querySelectorAll(".roue-trace").forEach((svg) => svg.pauseAnimations?.());
   const scene = voile.querySelector(".scene");
   const carte3d = voile.querySelector(".carte3d");
-  scene.classList.add("monte");
+  scene.classList.add(depuis ? `arrive-${depuis}` : "monte");
   v.mode = mode;
   v.revele = false;
   // déjà découverte : elle s'ouvre directement, face visible (sauf si l'on veut toujours le reveal)
@@ -1023,12 +1031,12 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "" } = {}) {
     voile.querySelector(".fermer").focus({ preventScroll: true });
     await attendre(380);
     carte3d.style.transition = "";
-    if (vueOuverte === v) scene.classList.remove("monte");
+    if (vueOuverte === v) scene.classList.remove("monte", "arrive-droite", "arrive-gauche");
     return;
   }
   await attendre(380);
   if (vueOuverte !== v) return;
-  scene.classList.remove("monte");
+  scene.classList.remove("monte", "arrive-droite", "arrive-gauche");
   // la carte flotte, face recto, jusqu'à ce que le joueur la touche
   scene.classList.add("flotte");
   voile.querySelector(".indice").classList.add("visible");
@@ -1074,8 +1082,55 @@ function toucheVue(e) {
   if (!vueOuverte) return;
   if (e.key === "Escape") fermerCarte();
   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toucher(vueOuverte); }
-  if (e.key === "ArrowRight") pageSuivante(vueOuverte, 1);
-  if (e.key === "ArrowLeft") pageSuivante(vueOuverte, -1);
+  if (e.key === "ArrowRight") vueOuverte.liste ? carteVoisine(vueOuverte, 1) : pageSuivante(vueOuverte, 1);
+  if (e.key === "ArrowLeft") vueOuverte.liste ? carteVoisine(vueOuverte, -1) : pageSuivante(vueOuverte, -1);
+}
+
+// retire la vue ouverte sans effacer son voile (il est remplacé par la carte suivante)
+function detacherVue() {
+  const v = vueOuverte;
+  if (!v) return null;
+  vueOuverte = null;
+  document.removeEventListener("keydown", toucheVue);
+  v.arreterGyro?.();
+  return v.voile;
+}
+
+// glisser vers la gauche : carte de droite ; vers la droite : carte de gauche
+function carteVoisine(v, sens) {
+  if (!v?.liste) return;
+  const i = v.index + sens;
+  if (i < 0 || i >= v.liste.length) {
+    v.voile.querySelector(".scene")?.animate([{ translate: "0 0" }, { translate: `${-sens * 18}px 0` }, { translate: "0 0" }], { duration: 260, easing: "ease-out" });
+    return;
+  }
+  const id = v.liste[i];
+  ouvrirCarte(id, { mode: estNouvelle(etat.cartes.get(id)) ? "drame" : "doux", liste: v.liste, depuis: sens > 0 ? "droite" : "gauche" });
+}
+
+// les cartes voisines, en éventail de part et d'autre de la carte ouverte
+function eventail(v) {
+  if (!v.liste) return "";
+  const cartes = [];
+  for (let k = 1; k <= 3; k++) {
+    for (const sens of [-1, 1]) {
+      const id = v.liste[v.index + sens * k];
+      const c = id && etat.cartes.get(id);
+      if (!c) continue;
+      const cache = estNouvelle(c) && c.dos_commun;
+      const cle = cache ? c.dos_commun : vignetteDe(c);
+      cartes.push(`<button class="voisine${estNouvelle(c) ? " nouvelle" : ""}" data-voisine="${sens * k}" style="--k:${k};--s:${sens}" aria-label="${cache ? "Carte non révélée" : echap(c.nom)}, carte ${sens > 0 ? "suivante" : "précédente"}" tabindex="-1">
+        ${cle ? `<img src="${urlImage(cle, "t")}" alt="" draggable="false">` : `<span class="dos-corvan">${sceau("")}</span>`}</button>`);
+    }
+  }
+  return `<div class="eventail" aria-hidden="false">${cartes.join("")}</div>`;
+}
+function brancherEventail(v) {
+  v.voile.querySelectorAll("[data-voisine]").forEach((b) => {
+    b.addEventListener("pointerdown", (e) => e.stopPropagation());
+    b.addEventListener("pointerup", (e) => e.stopPropagation());
+    b.addEventListener("click", (e) => { e.stopPropagation(); const n = +b.dataset.voisine; carteVoisine(v, n); if (Math.abs(n) > 1) { /* saut direct */ } });
+  });
 }
 
 function fermerCarte(immediat = false) {
@@ -1146,6 +1201,7 @@ function brancherInclinaison(v) {
     incl.style.setProperty("--ry", "0deg");
     incl.style.setProperty("--go", "0");
   };
+  scene.addEventListener("dragstart", (e) => e.preventDefault());
   scene.addEventListener("pointerdown", (e) => {
     appui = { x: e.clientX, y: e.clientY, t: performance.now(), bouge: false };
     scene.setPointerCapture(e.pointerId);
@@ -1157,6 +1213,10 @@ function brancherInclinaison(v) {
     if (appui || e.pointerType === "mouse") { scene.classList.add("suivi"); appliquer(e); }
   });
   const fin = (e) => {
+    if (appui && e.type === "pointerup" && v.liste) {
+      const dx = e.clientX - appui.x, dy = e.clientY - appui.y;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > 1.3 * Math.abs(dy)) { appui = null; repos(); return carteVoisine(v, dx < 0 ? 1 : -1); }
+    }
     if (appui && !appui.bouge && performance.now() - appui.t < 400 && e.type === "pointerup") toucher(v);
     appui = null;
     if (e.pointerType !== "mouse" || e.type === "pointerleave") repos();

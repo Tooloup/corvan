@@ -536,3 +536,27 @@ body:has(.barre-selection) main { padding-bottom: 96px; }
 .carte3d:not(.face-visible) .devant { visibility: hidden; }
 .carte3d .dos { transform: translateZ(0.5px); }
 .carte3d .devant { transform: rotateY(180deg) translateZ(0.5px); }
+
+/* ---------- Éventail des cartes voisines, glisser pour passer d'une carte à l'autre ---------- */
+.colonne-vue { overflow-x: hidden; }
+.scene:has(.eventail) { width: min(70vw, calc(66dvh * var(--ratio-carte)), 430px); }
+.eventail { position: absolute; inset: 0; z-index: -2; pointer-events: none; }
+.voisine {
+  position: absolute; left: 50%; top: 50%; width: 72%; aspect-ratio: var(--ratio-carte);
+  padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto;
+  transform-origin: 50% 130%;
+  transform: translate(-50%, -50%) translateX(calc(var(--s) * (88% + var(--k) * 20%))) translateY(calc(var(--k) * 5%)) rotate(calc(var(--s) * (7deg + var(--k) * 5deg)));
+  opacity: calc(1 - var(--k) * 0.24); z-index: calc(10 - var(--k));
+  filter: brightness(0.42) saturate(0.7); transition: filter 0.2s;
+}
+.voisine img, .voisine .dos-corvan { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+.voisine .dos-corvan { border-radius: 8px; }
+.voisine:hover, .voisine:focus-visible { filter: brightness(0.8); }
+.voisine.nouvelle img { filter: drop-shadow(0 0 8px rgba(192, 50, 42, 0.8)); }
+.voile.sans-fondu { transition: none; }
+.scene.arrive-droite { animation: arrive-droite 0.36s cubic-bezier(.2, .8, .2, 1) both; }
+.scene.arrive-gauche { animation: arrive-gauche 0.36s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes arrive-droite { from { translate: 42% 0; rotate: 7deg; opacity: 0.35; } to { translate: 0 0; rotate: 0deg; opacity: 1; } }
+@keyframes arrive-gauche { from { translate: -42% 0; rotate: -7deg; opacity: 0.35; } to { translate: 0 0; rotate: 0deg; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .scene.arrive-droite, .scene.arrive-gauche { animation: none; } }
+.scene, .scene img { user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
