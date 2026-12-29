@@ -758,6 +758,7 @@ function brancherVignettes(zone) {
     } else if (etat.selection) b.classList.add("hors-selection");
   });
   zone.querySelectorAll("[data-carte]").forEach((b) => b.addEventListener("click", () => {
+    demanderGyroscope();
     if (etat.selection) {
       if (!selectionnable(b)) return;
       const ids = etat.selection.ids;
@@ -904,7 +905,7 @@ function rendreHub(zone) {
     legende.querySelector("span").textContent = "Touche le sceau pour la découvrir";
     legende.querySelector("b").textContent = "";
   }
-  $("#centre-cadeau", zone)?.addEventListener("click", () => ouvrirCarte(cadeaux[0], { mode: "drame", annonce: "Le MJ te confie une carte" }));
+  $("#centre-cadeau", zone)?.addEventListener("click", () => demanderGyroscope() || ouvrirCarte(cadeaux[0], { mode: "drame", annonce: "Le MJ te confie une carte" }));
   meds.forEach((m, i) => {
     m.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") choisir(i); });
     m.addEventListener("focus", () => choisir(i));
@@ -1084,6 +1085,7 @@ function fermerCarte(immediat = false) {
   document.removeEventListener("keydown", toucheVue);
   document.body.style.overflow = "";
   document.body.classList.remove("carte-ouverte");
+  v.arreterGyro?.();
   document.querySelectorAll(".roue-trace").forEach((svg) => svg.unpauseAnimations?.());
   if (immediat) return v.voile.remove();
   v.voile.classList.remove("ouvert");
@@ -1162,6 +1164,60 @@ function brancherInclinaison(v) {
   scene.addEventListener("pointerup", fin);
   scene.addEventListener("pointercancel", fin);
   scene.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") repos(); });
+  brancherGyroscope(v, incl, () => appui);
+}
+
+// ---------------------------------------------------------------------
+//  Sur téléphone, la carte suit l'inclinaison de l'appareil (accéléromètre / gyroscope)
+// ---------------------------------------------------------------------
+const TACTILE = matchMedia("(hover: none) and (pointer: coarse)").matches;
+// iOS exige une autorisation, demandée au premier toucher d'une carte
+function demanderGyroscope() {
+  if (!TACTILE || MOUVEMENT_REDUIT || etat.gyro !== undefined) return;
+  const D = window.DeviceOrientationEvent;
+  if (D && typeof D.requestPermission === "function") {
+    etat.gyro = null;
+    D.requestPermission().then((r) => { etat.gyro = r === "granted"; }).catch(() => { etat.gyro = false; });
+  } else etat.gyro = !!D;
+}
+
+function brancherGyroscope(v, incl, doigtPose) {
+  if (!TACTILE || MOUVEMENT_REDUIT || !window.DeviceOrientationEvent || etat.gyro === false) return;
+  let base = null, cible = { x: 0, y: 0 }, actuel = { x: 0, y: 0 }, anim = 0, recu = false;
+  const borne = (n, m) => Math.max(-m, Math.min(m, n));
+  const lire = (e) => {
+    if (e.beta == null || e.gamma == null) return;
+    // en paysage, avant/arrière et gauche/droite s'échangent
+    const angle = (screen.orientation?.angle ?? window.orientation ?? 0) % 360;
+    let av = e.beta, cote = e.gamma;
+    if (angle === 90) { av = -e.gamma; cote = e.beta; }
+    else if (angle === 270 || angle === -90) { av = e.gamma; cote = -e.beta; }
+    if (!base) base = { av, cote };
+    // la position de repos suit lentement la façon dont on tient le téléphone
+    base.av += (av - base.av) * 0.015;
+    base.cote += (cote - base.cote) * 0.015;
+    cible.x = borne(av - base.av, 20) / 20;
+    cible.y = borne(cote - base.cote, 20) / 20;
+    recu = true;
+    if (!anim) anim = requestAnimationFrame(pas);
+  };
+  const pas = () => {
+    anim = 0;
+    if (vueOuverte !== v || doigtPose()) return;
+    actuel.x += (cible.x - actuel.x) * 0.18;
+    actuel.y += (cible.y - actuel.y) * 0.18;
+    incl.style.setProperty("--rx", `${(-actuel.x * 12).toFixed(2)}deg`);
+    incl.style.setProperty("--ry", `${(actuel.y * 16).toFixed(2)}deg`);
+    incl.style.setProperty("--gx", `${(50 + actuel.y * 45).toFixed(1)}%`);
+    incl.style.setProperty("--gy", `${(35 + actuel.x * 40).toFixed(1)}%`);
+    incl.style.setProperty("--go", Math.min(0.9, 0.25 + Math.hypot(actuel.x, actuel.y)).toFixed(2));
+    if (Math.abs(cible.x - actuel.x) + Math.abs(cible.y - actuel.y) > 0.002) anim = requestAnimationFrame(pas);
+  };
+  incl.classList.add("gyro");
+  addEventListener("deviceorientation", lire);
+  v.arreterGyro = () => { removeEventListener("deviceorientation", lire); cancelAnimationFrame(anim); };
+  // sans mesure au bout d'une seconde (capteur absent ou refusé), on n'insiste pas
+  setTimeout(() => { if (!recu) incl.classList.remove("gyro"); }, 1000);
 }
 
 // Gerbe de braises au moment où la carte se retourne

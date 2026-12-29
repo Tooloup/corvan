@@ -523,3 +523,5 @@ body.carte-ouverte .roue-trace .echo, body.carte-ouverte .roue-trace .brume, bod
 .case span { color: var(--parchemin-2); }
 @media (min-width: 900px) { .barre-selection { bottom: 0; left: 96px; } }
 body:has(.barre-selection) main { padding-bottom: 96px; }
+.inclinaison.gyro { transition: none; }
+.scene.suivi .inclinaison.gyro { transition: transform 0.08s linear; }
