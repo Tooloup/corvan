@@ -19,8 +19,21 @@ const MOMENTS = [
   { id: "repos", libelle: "Au repos et au fort", icone: "i-feu", sous: ["Recettes", "Forteresse", "Règles · Forteresse", "Règles · Progression", "Marchandises"] },
   { id: "perso", libelle: "Mon personnage", icone: "i-perso", sous: ["Peuple", "Profession", "Compétences", "Talents", "Magie", "Règles · Personnage", "Règles · Attributs"] },
   { id: "butin", libelle: "Ce que j'ai trouvé", icone: "i-coffre", sous: ["Trouvailles", "Artefacts", "Bric-à-brac", "Objets magiques inutiles", "Souvenirs", "Documents"] },
+  // moment utilisé seulement par le carrefour
+  { id: "equipement", libelle: "Équipement", icone: "i-epee", cache: true, sous: ["Armes et équipements", "Objets d'aventure", "Caractéristiques des armes"] },
 ];
 const momentDe = (id) => MOMENTS.find((m) => m.id === id);
+
+// carrefour d'accueil : la roue des médaillons, dans le sens des aiguilles d'une montre depuis le haut
+const DESTINATIONS = [
+  { id: "perso", court: "Personnage", libelle: "Personnage", sigle: "s-perso", texte: "Peuple, profession, talents, compétences et magie", cible: { rO: "Personnage", rS: "Tout" } },
+  { id: "equipement", court: "Équipement", libelle: "Équipement", sigle: "s-epee", texte: "Armes, armures et objets d'aventure", cible: { rM: "equipement" } },
+  { id: "exploration", court: "Exploration", libelle: "En exploration", sigle: "s-rose", texte: "Voyager, chasser, camper, affronter la route", cible: { rM: "voyage" } },
+  { id: "combat", court: "Combat", libelle: "En combat", sigle: "s-lames", texte: "Ce qui sert quand le sang coule", cible: { rM: "combat" } },
+  { id: "regles", court: "Règles", libelle: "Règles", sigle: "s-livre", texte: "Les règles, chapitre par chapitre", cible: { rO: "Aide de jeu", rS: "Règles" } },
+  { id: "lieux", court: "Lieux", libelle: "Lieux", sigle: "s-tour", texte: "Les lieux que vous avez découverts", cible: { rO: "Aventure", rS: "Lieux" } },
+  { id: "pnj", court: "PNJ", libelle: "PNJ", sigle: "s-masque", texte: "Les personnages croisés en chemin", cible: { rO: "Aventure", rS: "Personnages" } },
+];
 // « Règles » regroupe tous les rayons « Règles · chapitre »
 const dansSous = (c, sous) => !sous || sous === "Tout" || (c.sous_onglet || "Divers") === sous || (sous === "Règles" && c.sous_onglet?.startsWith("Règles · "));
 
@@ -42,6 +55,8 @@ const etat = {
   onglet: "Personnage",
   sous: "Tout",
   moment: null,
+  surHub: true,
+  filtresOuverts: false,
   recherche: "",
   vueMJ: "catalogue",
   filtreMJ: { onglet: "Tout", sous: "", scenario: "", moment: "" },
@@ -372,7 +387,7 @@ async function surChangement(type, nouveau, ancien) {
   etat.main.set(nouveau.carte_id, nouveau);
   rendre();
   if (nouveau.source === "nfc") return; // déjà révélée sur cet appareil
-  if (!deja) ouvrirCarte(nouveau.carte_id, { mode: "drame", annonce: "Le MJ te confie une carte" });
+  if (!deja) toast(etat.surHub ? "Le MJ te confie une carte. Touche le sceau pour la découvrir." : "Le MJ te confie une carte. Va sur l'accueil pour la découvrir.", 4200);
   else if (nouveau.quantite > deja.quantite) toast(`Tu reçois un exemplaire de plus : « ${etat.cartes.get(nouveau.carte_id)?.nom} ».`);
 }
 
@@ -391,18 +406,20 @@ const estNouvelle = (c) => !estMJ() && etat.main.has(c.id) && !etat.vues.has(c.i
 
 function rendre() {
   const nom = etat.profil.personnage || etat.profil.nom;
-  const nav = estMJ()
-    ? ONGLETS_MJ.map((o) => `<button data-nav="${o.id}" ${etat.vueMJ === o.id ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.libelle}</span></button>`).join("")
+  const nCadeaux = cadeauxMJ().length;
+  const accueil = `<button data-nav="hub" ${etat.surHub ? 'aria-current="page"' : ""}>${sceau("")}<span>Accueil</span>${nCadeaux ? `<span class="pastille" aria-label="${nCadeaux} carte${nCadeaux > 1 ? "s" : ""} du MJ">${nCadeaux}</span>` : ""}</button>`;
+  const nav = accueil + (estMJ()
+    ? ONGLETS_MJ.map((o) => `<button data-nav="${o.id}" ${etat.vueMJ === o.id && !etat.surHub ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.libelle}</span></button>`).join("")
     : ONGLETS_JOUEUR.map((o) => {
       const n = cartesOnglet(o.id).filter(estNouvelle).length;
-      return `<button data-nav="${o.id}" ${etat.onglet === o.id && !etat.moment ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.id}</span>${n ? `<span class="pastille" aria-label="${n} nouvelles">${n}</span>` : ""}</button>`;
-    }).join("");
+      return `<button data-nav="${o.id}" ${etat.onglet === o.id && !etat.moment && !etat.surHub ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.id}</span>${n ? `<span class="pastille" aria-label="${n} nouvelles">${n}</span>` : ""}</button>`;
+    }).join(""));
   RACINE.innerHTML = `
     ${DEMO ? `<div class="bandeau-demo">${estMJ() ? "Démonstration MJ : les modifications ne sont pas enregistrées." : "Démonstration :"}
       ${estMJ() ? "" : `<button class="lien" id="demo-scan">Simuler un scan NFC</button><button class="lien" id="demo-don">Simuler un don du MJ</button>`}</div>` : ""}
     <div class="app">
       <header class="entete">
-        <div class="entete-ligne">${avecRayon() ? `<button class="ouvre-rayon" id="ouvre-rayon" aria-label="Ouvrir les rayons">${icone("i-rayon")}</button>` : ""}${sceau()}<h1>Le Corvan</h1><button class="qui" id="menu">${echap(nom)}${estMJ() ? " · MJ" : ""}</button></div>
+        <div class="entete-ligne">${avecRayon() ? `<button class="ouvre-rayon" id="ouvre-rayon" aria-label="Ouvrir les rayons">${icone("i-rayon")}</button>` : ""}<button class="vers-hub" id="vers-hub" aria-label="Revenir au carrefour">${sceau()}<h1>Le Corvan</h1></button><button class="qui" id="menu">${echap(nom)}${estMJ() ? " · MJ" : ""}</button></div>
         <div id="outils"></div>
       </header>
       ${avecRayon() ? `<aside class="rayon rayonnage" aria-label="Rayons">${rendreRayon()}</aside>` : ""}
@@ -410,13 +427,17 @@ function rendre() {
       <nav class="nav" aria-label="Sections">${nav}</nav>
     </div>`;
   RACINE.querySelectorAll("[data-nav]").forEach((b) => b.addEventListener("click", () => {
-    if (estMJ()) etat.vueMJ = b.dataset.nav; else { etat.onglet = b.dataset.nav; etat.sous = "Tout"; etat.moment = null; }
+    etat.surHub = b.dataset.nav === "hub";
+    if (etat.surHub) { /* carrefour */ }
+    else if (estMJ()) { etat.vueMJ = b.dataset.nav; }
+    else { etat.onglet = b.dataset.nav; etat.sous = "Tout"; etat.moment = null; }
     etat.limite = 150;
     rendre();
     scrollTo({ top: 0 });
   }));
   $("#menu").addEventListener("click", ouvrirMenu);
   $("#ouvre-rayon")?.addEventListener("click", ouvrirTiroir);
+  $("#vers-hub").addEventListener("click", () => { etat.surHub = true; rendre(); scrollTo({ top: 0 }); });
   brancherRayon(RACINE.querySelector(".rayon"));
   $("#demo-scan")?.addEventListener("click", () => scanner(api.prochaineCarte("nfc")));
   $("#demo-don")?.addEventListener("click", () => api.donSimule());
@@ -427,7 +448,7 @@ function rendre() {
 // ---------------------------------------------------------------------
 //  Rayons latéraux : catégories (rayonnage) et moments de la partie
 // ---------------------------------------------------------------------
-const avecRayon = () => !estMJ() || etat.vueMJ === "catalogue";
+const avecRayon = () => !etat.surHub && (!estMJ() || etat.vueMJ === "catalogue");
 const cartesVisibles = () => [...etat.cartes.values()].filter((c) => etat.main.has(c.id) || c.acces === "aide");
 const baseRayon = () => (estMJ() ? [...etat.cartes.values()] : cartesVisibles());
 
@@ -462,7 +483,7 @@ function rendreRayon() {
     </details>`;
   }).join("");
   const toutes = estMJ() ? base : cartesVisibles();
-  const moments = MOMENTS.map((m) => {
+  const moments = MOMENTS.filter((m) => !m.cache).map((m) => {
     const n = toutes.filter((c) => m.sous.includes(c.sous_onglet)).length;
     return `<button class="rayon-moment${n ? "" : " sans"}" data-r-m="${m.id}" ${sel.moment === m.id ? 'aria-current="true"' : ""}>${icone(m.icone)}<span>${m.libelle}</span><span class="n">${n}</span></button>`;
   }).join("");
@@ -471,6 +492,7 @@ function rendreRayon() {
 }
 
 function choisirRayon(d) {
+  etat.surHub = false;
   if (estMJ()) {
     const f = etat.filtreMJ;
     etat.vueMJ = "catalogue";
@@ -511,11 +533,35 @@ function fermerTiroir() {
 }
 addEventListener("keydown", (e) => { if (e.key === "Escape" && $(".tiroir")) fermerTiroir(); });
 
+// l'en-tête se range quand on descend dans la page et revient dès qu'on remonte
+let dernierY = scrollY;
+addEventListener("scroll", () => {
+  const e = $(".entete");
+  if (!e) return;
+  const y = Math.max(0, scrollY);
+  if (Math.abs(y - dernierY) < 6) return;
+  const descend = y > dernierY && y > e.offsetHeight;
+  const actif = document.activeElement;
+  e.classList.toggle("rangee", descend && !(actif && e.contains(actif) && actif.matches("input, select")));
+  dernierY = y;
+}, { passive: true });
+
 function rendreOutils() {
   const o = $("#outils");
+  if (etat.surHub) { o.innerHTML = ""; return; }
   if (estMJ() && etat.vueMJ !== "catalogue") { o.innerHTML = ""; return; }
-  o.innerHTML = `<div class="recherche">${icone("i-loupe")}<input id="cherche" type="search" placeholder="Chercher une carte" value="${echap(etat.recherche)}" aria-label="Chercher une carte"></div><div id="filtres"></div>`;
+  o.innerHTML = `<div class="outils-ligne">
+      <div class="recherche">${icone("i-loupe")}<input id="cherche" type="search" placeholder="Chercher une carte" value="${echap(etat.recherche)}" aria-label="Chercher une carte"></div>
+      <button class="bouton-filtres" id="bouton-filtres" aria-expanded="${etat.filtresOuverts}" aria-controls="filtres">
+        <span class="croix" aria-hidden="true"></span>Filtres<span class="actifs" id="filtres-actifs"></span></button>
+    </div>
+    <div id="filtres" ${etat.filtresOuverts ? "" : "hidden"}></div>`;
   $("#cherche").addEventListener("input", (e) => { etat.recherche = e.target.value; etat.limite = 150; rendreFiltres(); rendreContenu(); });
+  $("#bouton-filtres").addEventListener("click", (e) => {
+    etat.filtresOuverts = !etat.filtresOuverts;
+    e.currentTarget.setAttribute("aria-expanded", etat.filtresOuverts);
+    $("#filtres").hidden = !etat.filtresOuverts;
+  });
   rendreFiltres();
 }
 
@@ -524,9 +570,18 @@ function filtrerRecherche(liste) {
   return q ? liste.filter((c) => plat(c.nom).includes(q) || plat(c.sous_onglet).includes(q) || plat(c.scenario).includes(q)) : liste;
 }
 
+function nombreFiltresActifs() {
+  if (!estMJ()) return etat.sous !== "Tout" ? 1 : 0;
+  const f = etat.filtreMJ;
+  return (f.onglet !== "Tout" ? 1 : 0) + (f.sous ? 1 : 0) + (f.scenario ? 1 : 0) + (f.moment ? 1 : 0);
+}
+
 function rendreFiltres() {
   const zone = $("#filtres");
   if (!zone) return;
+  const n = nombreFiltresActifs();
+  const actifs = $("#filtres-actifs");
+  if (actifs) { actifs.textContent = n ? n : ""; actifs.setAttribute("aria-label", n ? `${n} actif${n > 1 ? "s" : ""}` : ""); }
   if (estMJ()) {
     const toutes = [...etat.cartes.values()];
     const f = etat.filtreMJ;
@@ -542,14 +597,16 @@ function rendreFiltres() {
       </div>`;
     zone.querySelectorAll("[data-o]").forEach((b) => b.addEventListener("click", () => { f.onglet = b.dataset.o; f.sous = ""; f.moment = ""; etat.limite = 150; rendre(); }));
     $("#f-sous").addEventListener("change", (e) => { f.sous = e.target.value; f.moment = ""; etat.limite = 150; rendre(); });
-    $("#f-scen").addEventListener("change", (e) => { f.scenario = e.target.value; etat.limite = 150; rendreContenu(); });
+    $("#f-scen").addEventListener("change", (e) => { f.scenario = e.target.value; etat.limite = 150; rendreFiltres(); rendreContenu(); });
     return;
   }
+  $("#bouton-filtres").hidden = !!etat.moment;
   if (etat.moment) { zone.innerHTML = ""; return; }
   const liste = filtrerRecherche(cartesOnglet(etat.onglet));
   const compte = new Map();
   for (const c of liste) compte.set(c.sous_onglet || "Divers", (compte.get(c.sous_onglet || "Divers") || 0) + 1);
-  if (compte.size < 2) { zone.innerHTML = ""; return; }
+  $("#bouton-filtres").hidden = compte.size < 2 && etat.sous === "Tout";
+  if (compte.size < 2 && etat.sous === "Tout") { zone.innerHTML = ""; return; }
   zone.innerHTML = `<div class="filtres" role="group" aria-label="Catégories">
     <button class="puce" data-s="Tout" aria-pressed="${etat.sous === "Tout"}">Tout<span class="n">${liste.length}</span></button>
     ${[...compte].map(([s, n]) => `<button class="puce" data-s="${echap(s)}" aria-pressed="${etat.sous === s}">${echap(s.replace(/^Règles · /, ""))}<span class="n">${n}</span></button>`).join("")}
@@ -581,6 +638,7 @@ function brancherVignettes(zone) {
 function rendreContenu() {
   const zone = $("#contenu");
   if (!zone) return;
+  if (etat.surHub) return rendreHub(zone);
   if (estMJ()) {
     if (etat.vueMJ === "joueurs") return rendreJoueurs(zone);
     if (etat.vueMJ === "reglages") return rendreReglages(zone);
@@ -605,6 +663,119 @@ function rendreContenu() {
     `${groupes.size > 1 ? `<h2 class="groupe-titre">${echap(g.replace(/^Règles · /, "Règles : "))}</h2>` : ""}
      <div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`).join("");
   brancherVignettes(zone);
+}
+
+// ---------------------------------------------------------------------
+//  Carrefour : la roue des médaillons
+// ---------------------------------------------------------------------
+// cartes données par le MJ que le joueur n'a pas encore révélées
+const cadeauxMJ = () => (estMJ() ? [] : [...etat.main].filter(([id, m]) => m.source === "mj" && !etat.vues.has(id) && etat.cartes.has(id)).map(([id]) => id));
+
+function cartesDestination(d, base) {
+  const c = d.cible;
+  if (c.rM) { const m = momentDe(c.rM); return base.filter((x) => m.sous.includes(x.sous_onglet)); }
+  return base.filter((x) => x.onglet === c.rO && dansSous(x, c.rS));
+}
+
+function rendreHub(zone) {
+  const base = estMJ() ? [...etat.cartes.values()] : cartesVisibles();
+  const infos = DESTINATIONS.map((d) => {
+    const cs = cartesDestination(d, base);
+    return { d, n: cs.length, nouvelles: cs.filter(estNouvelle).length, image: cs.map(vignetteDe).find(Boolean) };
+  });
+  const enMain = estMJ() ? etat.cartes.size : etat.main.size;
+  const nouvelles = estMJ() ? 0 : [...etat.main.keys()].filter((id) => !etat.vues.has(id)).length;
+  const pas = 360 / DESTINATIONS.length;
+  const cote = (a) => (a < 10 || a > 350 ? "haut" : Math.abs(a - 180) < 10 ? "bas" : a < 180 ? "droite" : "gauche");
+  const fonds = [infos[0].image, infos[1].image].map((k) => (k ? `url('${urlImage(k)}')` : "none"));
+  const sel = Math.min(etat.hubSel ?? 0, DESTINATIONS.length - 1);
+  // animations SVG (SMIL) : le dessin grandit depuis son centre (0,0) puis se rétracte ; rien si l'on a demandé moins de mouvement
+  const anim = (x) => (MOUVEMENT_REDUIT ? "" : x);
+  const souffle = (retard, de = 0.68, a = 1.08) => anim(`<animateTransform attributeName="transform" type="scale" values="${de};${a};${de}" dur="5.5s" begin="${retard}s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.5;1" keySplines=".45 0 .55 1;.45 0 .55 1"/>`);
+  const cadeaux = cadeauxMJ();
+  zone.innerHTML = `<section class="hub" style="--fond-g:${fonds[0]};--fond-d:${fonds[1]}" aria-label="Carrefour">
+    <div class="hub-fumee" aria-hidden="true"></div>
+    <dl class="hub-stats">
+      <div><dt>${estMJ() ? "Catalogue" : "Cartes"}</dt><dd>${enMain}</dd></div>
+      ${estMJ() ? `<div><dt>Joueurs</dt><dd>${etat.joueurs.length}</dd></div>` : `<div class="${nouvelles ? "rouge" : ""}"><dt>À révéler</dt><dd>${nouvelles}</dd></div>`}
+    </dl>
+    <div class="roue" role="menu" aria-label="Où aller">
+      <svg class="roue-trace${cadeaux.length ? " cadeau" : ""}" viewBox="-100 -100 200 200" aria-hidden="true">
+        <defs>
+          <g id="dessin-centre" style="fill:none;stroke:var(--trait)">
+            <circle r="44" stroke-width="1"/><circle r="41" stroke-width=".6"/>
+            <path stroke-width="1" d="M0 -41 L35.5 20.5 L-35.5 20.5 Z"/>
+            <rect stroke-width=".6" x="-14.5" y="-6" width="29" height="26.5"/>
+            <circle r="13" stroke-width=".6"/>
+            <use href="#sceau" x="-9.5" y="-8.5" width="19" height="19" style="color:var(--sceau);stroke:none"/>
+          </g>
+          <filter id="fumee-fine" x="-40%" y="-40%" width="180%" height="180%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="3" seed="3" result="bruit">${anim('<animate attributeName="baseFrequency" values="0.04;0.06;0.04" dur="9s" repeatCount="indefinite"/>')}</feTurbulence>
+            <feDisplacementMap in="SourceGraphic" in2="bruit" scale="16" xChannelSelector="R" yChannelSelector="G"/>
+            <feGaussianBlur stdDeviation="1.4"/>
+          </filter>
+          <filter id="fumee-ample" x="-60%" y="-60%" width="220%" height="220%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.028" numOctaves="4" seed="8" result="bruit">${anim('<animate attributeName="baseFrequency" values="0.024;0.036;0.024" dur="13s" repeatCount="indefinite"/>')}</feTurbulence>
+            <feDisplacementMap in="SourceGraphic" in2="bruit" scale="42" xChannelSelector="R" yChannelSelector="B"/>
+            <feGaussianBlur stdDeviation="2.6"/>
+          </filter>
+          <filter id="nuage" x="-80%" y="-80%" width="260%" height="260%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="4" seed="21" result="bruit">${anim('<animate attributeName="baseFrequency" values="0.018;0.03;0.018" dur="17s" repeatCount="indefinite"/>')}</feTurbulence>
+            <feDisplacementMap in="SourceGraphic" in2="bruit" scale="70" xChannelSelector="G" yChannelSelector="R"/>
+            <feGaussianBlur stdDeviation="5"/>
+          </filter>
+          <radialGradient id="halo-rouge"><stop offset="0" stop-color="#d23a30" stop-opacity=".9"/><stop offset=".45" stop-color="#a02020" stop-opacity=".55"/><stop offset="1" stop-color="#5a0f0f" stop-opacity="0"/></radialGradient>
+        </defs>
+        <circle r="78" class="anneau"/><circle r="80.5" class="anneau fin"/>
+        ${cadeaux.length ? `
+        <g class="brume">${souffle(0, 0.76, 1.16)}<circle r="70" fill="url(#halo-rouge)" filter="url(#nuage)">${anim('<animate attributeName="opacity" values=".45;1;.45" dur="5.5s" repeatCount="indefinite"/>')}</circle></g>
+        <g opacity=".75">${souffle(-3.7)}<use href="#dessin-centre" class="echo" filter="url(#fumee-ample)"/></g>
+        <g opacity=".85">${souffle(-4.5)}<use href="#dessin-centre" class="echo" filter="url(#fumee-ample)"/></g>
+        <g opacity=".9">${souffle(-5.1)}<use href="#dessin-centre" class="echo" filter="url(#fumee-fine)"/></g>` : ""}
+        <g>${cadeaux.length ? souffle(0) : ""}<use href="#dessin-centre" class="dessin"/></g>
+      </svg>
+      ${cadeaux.length
+        ? `<button class="roue-centre cadeau" id="centre-cadeau" aria-label="Le MJ t'a confié ${cadeaux.length > 1 ? `${cadeaux.length} cartes` : "une carte"} : la découvrir"></button>`
+        : ""}
+      ${infos.map(({ d, n, nouvelles: nv }, i) => {
+        const a = i * pas;
+        return `<button class="medaillon ${cote(a)}${n ? "" : " sans"}" role="menuitem" data-hub="${i}" style="--a:${a}deg" ${i === sel ? 'aria-current="true"' : ""}
+            aria-label="${echap(d.libelle)}, ${n} carte${n > 1 ? "s" : ""}${nv ? `, ${nv} à révéler` : ""}">
+          <span class="disque">${icone(d.sigle)}${nv ? `<span class="point" aria-hidden="true"></span>` : ""}</span>
+          <span class="etiquette"><span class="long">${echap(d.libelle)}</span><span class="court">${echap(d.court)}</span></span>
+        </button>`;
+      }).join("")}
+    </div>
+    <p class="hub-legende" aria-live="polite"><strong></strong><span></span><b></b></p>
+  </section>`;
+  const meds = [...zone.querySelectorAll(".medaillon")];
+  const legende = $(".hub-legende", zone);
+  const choisir = (i) => {
+    etat.hubSel = i;
+    meds.forEach((m, j) => (j === i ? m.setAttribute("aria-current", "true") : m.removeAttribute("aria-current")));
+    const { d, n } = infos[i];
+    legende.querySelector("strong").textContent = d.libelle;
+    legende.querySelector("span").textContent = d.texte;
+    legende.querySelector("b").textContent = n ? `${n} carte${n > 1 ? "s" : ""}` : "Aucune carte pour l'instant";
+  };
+  choisir(sel);
+  if (cadeaux.length) {
+    legende.querySelector("strong").textContent = cadeaux.length > 1 ? `Le MJ t'a confié ${cadeaux.length} cartes` : "Le MJ t'a confié une carte";
+    legende.querySelector("span").textContent = "Touche le sceau pour la découvrir";
+    legende.querySelector("b").textContent = "";
+  }
+  $("#centre-cadeau", zone)?.addEventListener("click", () => ouvrirCarte(cadeaux[0], { mode: "drame", annonce: "Le MJ te confie une carte" }));
+  meds.forEach((m, i) => {
+    m.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") choisir(i); });
+    m.addEventListener("focus", () => choisir(i));
+    m.addEventListener("click", () => choisirRayon(infos[i].d.cible));
+  });
+  $(".roue", zone).addEventListener("keydown", (e) => {
+    const k = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!k) return;
+    e.preventDefault();
+    meds[(etat.hubSel + k + meds.length) % meds.length].focus();
+  });
 }
 
 function rendreMoment(zone) {

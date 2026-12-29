@@ -84,9 +84,25 @@ img { display: block; max-width: 100%; }
 .app { position: relative; z-index: 1; min-height: 100dvh; padding-bottom: calc(var(--barre) + env(safe-area-inset-bottom)); }
 .entete {
   position: sticky; top: 0; z-index: 5;
-  background: linear-gradient(var(--tourbe) 70%, rgba(28, 23, 20, 0));
-  padding: calc(10px + env(safe-area-inset-top)) 16px 6px;
+  background: var(--tourbe);
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+  transition: transform 0.28s ease;
 }
+.entete::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--tourbe), rgba(28, 23, 20, 0)); pointer-events: none; }
+.entete.rangee { transform: translateY(calc(-100% - 16px)); }
+.outils-ligne { display: flex; gap: 8px; margin-top: 10px; align-items: stretch; }
+.outils-ligne .recherche { flex: 1; margin-top: 0; }
+.bouton-filtres { display: flex; align-items: center; gap: 8px; flex: none; background: var(--tourbe-2); border: 1px solid var(--tourbe-3); border-radius: var(--rayon); padding: 0 14px; font-family: var(--titre); font-size: 15px; color: var(--parchemin-2); cursor: pointer; }
+.bouton-filtres[hidden] { display: none; }
+.bouton-filtres:hover, .bouton-filtres[aria-expanded="true"] { border-color: var(--or); color: var(--parchemin); }
+.bouton-filtres .croix { position: relative; display: block; width: 12px; height: 12px; flex: none; }
+.bouton-filtres .croix::before, .bouton-filtres .croix::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1.5px; margin-top: -0.75px; background: currentColor; transition: transform 0.2s; }
+.bouton-filtres .croix::after { transform: rotate(90deg); }
+.bouton-filtres[aria-expanded="true"] .croix::after { transform: rotate(0deg); }
+.bouton-filtres .actifs:empty { display: none; }
+.bouton-filtres .actifs { min-width: 18px; height: 18px; border-radius: 999px; background: var(--or); color: var(--tourbe); font-size: 11px; display: grid; place-items: center; padding: 0 5px; font-family: system-ui, sans-serif; font-weight: 600; }
+#filtres[hidden] { display: none; }
+#filtres { padding-top: 2px; }
 .entete-ligne { display: flex; align-items: center; gap: 10px; }
 .entete .sceau { width: 30px; height: 30px; color: var(--sang-vif); flex: none; }
 .entete h1 { font-family: var(--titre); font-size: 19px; font-weight: 700; margin: 0; letter-spacing: 0.05em; }
@@ -360,5 +376,95 @@ progress { width: 100%; accent-color: var(--sang-vif); }
   .rayon { display: block; position: fixed; top: 0; bottom: 0; left: 96px; width: 270px; overflow-y: auto; padding: 18px 4px 30px; border-right: 1px solid var(--tourbe-3); background: rgba(20, 16, 14, 0.6); z-index: 2; scrollbar-width: thin; }
   .ouvre-rayon { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .tiroir, .tiroir-panneau { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .tiroir, .tiroir-panneau, .entete { transition: none; } }
 @media (min-width: 900px) { .bandeau-demo ~ .app .rayon { top: 34px; } }
+
+/* ---------- Carrefour (accueil en roue) ---------- */
+.vers-hub { display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
+.nav button svg { overflow: visible; }
+.hub {
+  --R: 128px; --disque: 58px;
+  position: relative; isolation: isolate; margin: -6px -16px -24px; min-height: calc(100dvh - 150px);
+  display: grid; place-items: center; align-content: center; gap: 18px; padding: 54px 16px 40px; overflow: hidden;
+  background: radial-gradient(ellipse 45% 45% at 50% 46%, rgba(70, 58, 44, 0.32), transparent 75%), radial-gradient(ellipse 75% 70% at 50% 50%, rgba(8, 6, 5, 0.55), transparent 100%);
+}
+.hub::before, .hub::after { content: ""; position: absolute; top: 12%; bottom: 8%; width: 30%; z-index: -1; background-size: cover; background-position: center; filter: sepia(0.7) saturate(0.6) brightness(0.32) contrast(1.05) blur(0.4px); opacity: 0; }
+.hub::before { left: 2%; background-image: var(--fond-g); -webkit-mask: radial-gradient(closest-side, rgba(0,0,0,.9) 5%, transparent 95%); mask: radial-gradient(closest-side, rgba(0,0,0,.9) 5%, transparent 95%); rotate: -6deg; }
+.hub::after { right: 2%; background-image: var(--fond-d); -webkit-mask: radial-gradient(closest-side, rgba(0,0,0,.9) 5%, transparent 95%); mask: radial-gradient(closest-side, rgba(0,0,0,.9) 5%, transparent 95%); rotate: 5deg; }
+.hub-fumee { position: absolute; inset: -20%; z-index: -1; pointer-events: none; opacity: 0.55;
+  background: radial-gradient(ellipse 30% 20% at 30% 40%, rgba(185, 171, 140, 0.07), transparent 70%), radial-gradient(ellipse 25% 30% at 70% 60%, rgba(185, 171, 140, 0.06), transparent 70%), radial-gradient(ellipse 40% 18% at 50% 80%, rgba(142, 27, 27, 0.08), transparent 70%);
+  animation: fumee 26s ease-in-out infinite alternate; }
+@keyframes fumee { to { transform: translate(4%, -3%) scale(1.08); } }
+
+.hub-stats { position: absolute; top: 14px; right: 18px; display: flex; gap: 22px; margin: 0; }
+.hub-stats div { text-align: right; }
+.hub-stats dt { font-family: var(--titre); font-size: 11px; letter-spacing: 0.12em; color: var(--cendre); }
+.hub-stats dd { margin: 0; font-family: var(--titre); font-size: 24px; font-weight: 700; color: var(--parchemin); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.hub-stats .rouge dd { color: var(--sang-vif); text-shadow: 0 0 10px rgba(192, 50, 42, 0.6); }
+
+.roue { position: relative; width: calc(2 * var(--R) + var(--disque) + 40px); height: calc(2 * var(--R) + var(--disque) + 56px); }
+.roue-trace { position: absolute; left: 50%; top: 50%; width: calc(2 * var(--R) * 100 / 78); height: auto; translate: -50% -50%; overflow: visible; }
+.roue-trace .anneau { fill: none; stroke: rgba(76, 84, 88, 0.75); stroke-width: 1.2; }
+.roue-trace .anneau.fin { stroke-width: 0.5; stroke: rgba(76, 84, 88, 0.4); }
+.roue-trace .gravure { fill: none; stroke: rgba(143, 134, 119, 0.32); stroke-width: 1; }
+.roue-trace .gravure.fin { stroke-width: 0.6; }
+.roue-centre { position: absolute; left: 50%; top: 50%; translate: -50% -50%; display: grid; place-items: center; pointer-events: none; }
+
+
+.medaillon { position: absolute; left: 50%; top: 50%; width: var(--disque); height: var(--disque); margin: calc(var(--disque) / -2) 0 0 calc(var(--disque) / -2);
+  transform: rotate(var(--a)) translateY(calc(-1 * var(--R))) rotate(calc(-1 * var(--a)));
+  background: none; border: 0; padding: 0; color: var(--cendre); cursor: pointer; }
+.medaillon .disque { position: relative; display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, #2a2522, #141110 75%); border: 1.5px solid #3b3734;
+  box-shadow: 0 0 0 4px rgba(12, 10, 9, 0.85), 0 0 0 5px rgba(76, 84, 88, 0.55), inset 0 2px 6px rgba(0, 0, 0, 0.7);
+  transition: background 0.25s, color 0.25s, box-shadow 0.25s, transform 0.25s; }
+.medaillon .disque svg { width: 52%; height: 52%; }
+.medaillon .etiquette { position: absolute; font-family: var(--titre); font-size: 13px; font-weight: 500; letter-spacing: 0.04em; color: #8c8478; white-space: nowrap; transition: color 0.25s, text-shadow 0.25s;
+  left: 50%; top: calc(100% + 9px); translate: -50% 0; text-align: center; }
+.medaillon .point { position: absolute; top: 4%; right: 4%; width: 11px; height: 11px; border-radius: 50%; background: var(--sang-vif); box-shadow: 0 0 8px var(--sang-vif), 0 0 0 2px #141110; }
+.medaillon.sans { opacity: 0.55; }
+.medaillon[aria-current] .disque { color: #fff7e6; background: radial-gradient(circle at 50% 35%, #9b7a3a, #5a4320 55%, #2d2011 100%); border-color: #c9a560;
+  box-shadow: 0 0 0 4px rgba(12, 10, 9, 0.85), 0 0 0 5px rgba(201, 165, 96, 0.7), 0 0 26px rgba(201, 165, 96, 0.35), inset 0 1px 4px rgba(255, 236, 190, 0.35); transform: scale(1.06); }
+.medaillon[aria-current] { opacity: 1; }
+.medaillon[aria-current] .etiquette { color: var(--parchemin); text-shadow: 0 0 12px rgba(201, 165, 96, 0.4); }
+.medaillon:focus-visible { outline: none; }
+.medaillon:focus-visible .disque { outline: 2px solid var(--or); outline-offset: 8px; }
+
+.hub-legende { margin: 0; min-height: 3.2em; text-align: center; max-width: 34ch; }
+.hub-legende strong { display: block; font-family: var(--titre); font-size: 20px; font-weight: 700; letter-spacing: 0.04em; color: var(--parchemin); }
+.hub-legende span { color: var(--cendre); font-size: 16px; font-style: italic; }
+
+/* petit écran : la roue serre ses médaillons, les étiquettes passent dessous */
+@media (max-width: 380px) { .hub { --R: 112px; --disque: 52px; } .medaillon .etiquette { font-size: 12px; } }
+.medaillon.gauche .etiquette, .medaillon.droite .etiquette { max-width: 88px; white-space: normal; line-height: 1.15; }
+
+/* grand écran : la roue s'ouvre, les étiquettes s'écartent vers l'extérieur comme dans Vladimir UI */
+@media (min-width: 720px) {
+  .hub { --R: 200px; --disque: 74px; padding-top: 80px; }
+  .hub::before, .hub::after { opacity: 0.7; }
+  .hub-stats { top: 26px; right: 32px; gap: 40px; }
+  .hub-stats dd { font-size: 32px; }
+  .roue { width: calc(2 * var(--R) + var(--disque) + 360px); height: calc(2 * var(--R) + var(--disque) + 90px); }
+  .medaillon .etiquette { font-size: 17px; max-width: none; white-space: nowrap; }
+  .medaillon.haut .etiquette { top: auto; bottom: calc(100% + 18px); }
+  .medaillon.bas .etiquette { top: calc(100% + 18px); }
+  .medaillon.droite .etiquette { left: calc(100% + 26px); top: 50%; translate: 0 -50%; text-align: left; }
+  .medaillon.gauche .etiquette { left: auto; right: calc(100% + 26px); top: 50%; translate: 0 -50%; text-align: right; }
+  .hub-legende strong { font-size: 24px; }
+}
+@media (min-width: 900px) { .hub { margin: -6px -16px -24px; min-height: calc(100dvh - 70px); } }
+@media (prefers-reduced-motion: reduce) { .hub-fumee { animation: none; } .medaillon .disque { transition: none; } }
+
+.medaillon .court { display: inline; }
+.medaillon .long { display: none; }
+@media (max-width: 719px) { .roue-trace { --trait: rgba(143, 134, 119, 0.22); } .medaillon.gauche .etiquette, .medaillon.droite .etiquette { max-width: none; white-space: nowrap; } }
+@media (min-width: 720px) { .medaillon .court { display: none; } .medaillon .long { display: inline; } .medaillon .etiquette { width: max-content; max-width: 160px; white-space: normal; line-height: 1.15; } .medaillon.haut .etiquette, .medaillon.bas .etiquette { white-space: nowrap; max-width: none; } }
+.hub-legende span { display: block; }
+.hub-legende b { display: block; margin-top: 6px; font-family: var(--titre); font-weight: 500; font-size: 13px; letter-spacing: 0.1em; color: var(--or); }
+
+/* quand le MJ a confié une carte, tout le dessin central respire en rouge et laisse une brume derrière lui */
+.roue-trace { --trait: rgba(143, 134, 119, 0.32); --sceau: rgba(192, 50, 42, 0.55); }
+.roue-trace.cadeau .dessin { --trait: #c0322a; --sceau: #e04a3e; filter: drop-shadow(0 0 3px rgba(230, 70, 50, 0.8)); }
+.roue-trace.cadeau .echo { --trait: #d23a30; --sceau: #d23a30; }
+.roue-centre.cadeau { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: calc(var(--R) * 1.1); height: calc(var(--R) * 1.1); border-radius: 50%; background: none; border: 0; padding: 0; cursor: pointer; pointer-events: auto; }
+.roue-centre.cadeau:focus-visible { outline: 2px solid var(--or); outline-offset: 4px; }
