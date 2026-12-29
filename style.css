@@ -498,3 +498,28 @@ body.carte-ouverte .app *, body.carte-ouverte .app *::before, body.carte-ouverte
 body.carte-ouverte .roue-trace .echo, body.carte-ouverte .roue-trace .brume, body.carte-ouverte .hub::before, body.carte-ouverte .hub::after { visibility: hidden; }
 /* sur écran tactile, le reflet se passe du mode de fusion (coûteux pendant l'inclinaison) */
 @media (hover: none) { .reflet { mix-blend-mode: normal; background: radial-gradient(circle at var(--gx, 50%) var(--gy, 30%), rgba(255, 245, 225, 0.22), transparent 55%); } }
+
+/* ---------- Rendre / reprendre des cartes ---------- */
+.ligne-selection { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.ligne-selection:has(> .bouton-selection:only-child) { justify-content: flex-end; }
+.bouton-selection { display: inline-flex; align-items: center; gap: 7px; background: none; border: 1px solid var(--tourbe-3); border-radius: 999px; padding: 5px 13px; font-size: 15px; color: var(--parchemin-2); }
+.bouton-selection svg { width: 17px; height: 17px; }
+.bouton-selection:hover { border-color: var(--or); color: var(--parchemin); }
+.vignette.selectionnable .cadre { position: relative; }
+.vignette.selectionnable .cadre::after { content: ""; position: absolute; top: 6px; left: 6px; width: 24px; height: 24px; border-radius: 6px; border: 1.5px solid var(--parchemin); background: rgba(20, 16, 14, 0.75); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
+.vignette.selectionnable[aria-pressed="true"] .cadre::after { background: var(--sang-vif) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4L18 8' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 18px no-repeat; border-color: #ffb3a6; }
+.vignette.selectionnable[aria-pressed="true"] .cadre > img { outline: 2px solid var(--sang-vif); outline-offset: 3px; border-radius: 6px; }
+.vignette.selectionnable .cadre > * { animation: none !important; }
+.vignette.hors-selection { opacity: 0.35; pointer-events: none; }
+.barre-selection { position: fixed; left: 0; right: 0; bottom: calc(var(--barre) + env(safe-area-inset-bottom)); z-index: 8; display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: rgba(37, 31, 26, 0.98); border-top: 1px solid var(--or); box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5); }
+.barre-selection .compte-selection { flex: 1; font-size: 16px; color: var(--parchemin); }
+.barre-selection .bouton { padding: 8px 14px; font-size: 15px; }
+.barre-selection .bouton[disabled] { opacity: 0.45; cursor: default; }
+.bouton.danger { background: var(--sang); border-color: var(--sang-vif); color: #fff; }
+.actions-carte .rendre { color: #ffb3a6; border-color: rgba(192, 50, 42, 0.6); }
+.case { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; font-size: 16px; }
+.case input { width: 20px; height: 20px; margin-top: 3px; accent-color: var(--sang-vif); flex: none; }
+.case strong { display: block; font-weight: 500; color: var(--parchemin); }
+.case span { color: var(--parchemin-2); }
+@media (min-width: 900px) { .barre-selection { bottom: 0; left: 96px; } }
+body:has(.barre-selection) main { padding-bottom: 96px; }

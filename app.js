@@ -83,6 +83,16 @@ function toast(texte, duree = 3200) {
   toast._t = setTimeout(() => t.classList.remove("visible"), duree);
 }
 
+// « Toujours jouer le reveal » : réglage propre à cet appareil
+const revealToujours = () => { try { return localStorage.getItem("corvan-reveal-toujours") === "1"; } catch { return false; } };
+function choisirRevealToujours(oui) { try { localStorage.setItem("corvan-reveal-toujours", oui ? "1" : "0"); } catch { /* */ } }
+const caseReveal = () => `<label class="case"><input type="checkbox" id="reveal-toujours" ${revealToujours() ? "checked" : ""}>
+  <span><strong>Toujours jouer le reveal</strong>Sinon, une carte déjà découverte s'ouvre directement, face visible.</span></label>`;
+const brancherCaseReveal = (zone) => $("#reveal-toujours", zone)?.addEventListener("change", (e) => {
+  choisirRevealToujours(e.target.checked);
+  toast(e.target.checked ? "Le reveal sera joué à chaque ouverture." : "Le reveal ne sera joué qu'à la première ouverture.");
+});
+
 function chargerVues() {
   try { etat.vues = new Set(JSON.parse(localStorage.getItem("corvan-vues-" + etat.profil.id) || "[]")); }
   catch { etat.vues = new Set(); }
@@ -189,6 +199,19 @@ const donnees = {
     const { data, error } = await sb.rpc("donner_carte", { p_joueur: joueur, p_carte: carte, p_delta: delta });
     if (error) throw error;
     return data;
+  },
+  // le joueur rend des cartes de sa main
+  async rendre(ids) {
+    if (DEMO) return api.rendre(ids);
+    const { data, error } = await sb.rpc("rendre_cartes", { p_cartes: ids });
+    if (error) throw error;
+    return data;
+  },
+  // le MJ reprend des cartes à un joueur
+  async reprendre(joueur, ids) {
+    if (DEMO) return api.reprendre(joueur, ids);
+    const { error } = await sb.from("mains").delete().eq("joueur", joueur).in("carte_id", ids);
+    if (error) throw error;
   },
   async majProfil(id, champs) {
     if (DEMO) return api.majProfil(id, champs);
@@ -380,6 +403,7 @@ async function surChangement(type, nouveau, ancien) {
     const c = etat.cartes.get(ancien.carte_id);
     etat.main.delete(ancien.carte_id);
     rendre();
+    if (etat.rendues?.delete(ancien.carte_id)) return;
     return toast(`« ${c?.nom ?? "Une carte"} » a quitté ta main.`);
   }
   const deja = etat.main.get(nouveau.carte_id);
@@ -427,6 +451,7 @@ function rendre() {
       <nav class="nav" aria-label="Sections">${nav}</nav>
     </div>`;
   RACINE.querySelectorAll("[data-nav]").forEach((b) => b.addEventListener("click", () => {
+    if (etat.selection) { etat.selection = null; $(".barre-selection")?.remove(); }
     etat.surHub = b.dataset.nav === "hub";
     if (etat.surHub) { /* carrefour */ }
     else if (estMJ()) { etat.vueMJ = b.dataset.nav; }
@@ -493,6 +518,7 @@ function rendreRayon() {
 
 function choisirRayon(d) {
   etat.surHub = false;
+  if (etat.selection) { etat.selection = null; $(".barre-selection")?.remove(); }
   if (estMJ()) {
     const f = etat.filtreMJ;
     etat.vueMJ = "catalogue";
@@ -628,8 +654,119 @@ function vignette(c, { qte } = {}) {
   </button>`;
 }
 
+// ---------------------------------------------------------------------
+//  Rendre / reprendre des cartes (sélection multiple)
+// ---------------------------------------------------------------------
+const peutRendre = () => !estMJ() && etat.profil?.groupe !== "foundry";
+
+function boutonSelection(joueur = null) {
+  if (etat.selection) return "";
+  return `<button class="bouton-selection" data-selection="${joueur || ""}">${icone("i-coche")}${estMJ() ? "Reprendre des cartes" : "Rendre des cartes"}</button>`;
+}
+function brancherBoutonsSelection(zone) {
+  zone.querySelectorAll("[data-selection]").forEach((b) => b.addEventListener("click", () => demarrerSelection(b.dataset.selection || null)));
+}
+function demarrerSelection(joueur) {
+  etat.selection = { joueur, ids: new Set() };
+  if (estMJ()) etat.mainOuverte = joueur;
+  rendre();
+  majBarreSelection();
+}
+function arreterSelection() {
+  etat.selection = null;
+  $(".barre-selection")?.remove();
+  rendre();
+}
+const selectionnable = (b) => {
+  const sel = etat.selection;
+  if (!sel) return false;
+  if (estMJ()) return b.closest(".joueur")?.dataset.joueur === sel.joueur;
+  return etat.main.has(b.dataset.carte);
+};
+function majBarreSelection() {
+  const sel = etat.selection;
+  if (!sel) return;
+  let barre = $(".barre-selection");
+  if (!barre) {
+    barre = document.createElement("div");
+    barre.className = "barre-selection";
+    barre.setAttribute("role", "region");
+    barre.setAttribute("aria-label", "Sélection");
+    document.body.appendChild(barre);
+  }
+  const n = sel.ids.size;
+  const j = estMJ() ? etat.joueurs.find((x) => x.id === sel.joueur) : null;
+  barre.innerHTML = `<span class="compte-selection">${n ? `${n} carte${n > 1 ? "s" : ""} sélectionnée${n > 1 ? "s" : ""}` : "Touche les cartes à " + (estMJ() ? `reprendre à ${echap(j?.personnage || j?.nom || "ce joueur")}` : "rendre")}</span>
+    <button class="bouton discret" id="sel-annuler">Annuler</button>
+    <button class="bouton" id="sel-valider" ${n ? "" : "disabled"}>${estMJ() ? "Reprendre" : "Rendre au MJ"}</button>`;
+  $("#sel-annuler", barre).addEventListener("click", arreterSelection);
+  $("#sel-valider", barre).addEventListener("click", () => {
+    const ids = [...sel.ids];
+    if (estMJ()) reprendreCartes(sel.joueur, ids);
+    else confirmerRendre(ids, arreterSelection);
+  });
+}
+
+function confirmerRendre(ids, apres) {
+  const noms = ids.map((id) => etat.cartes.get(id)?.nom).filter(Boolean);
+  const f = document.createElement("div");
+  f.className = "feuille";
+  f.innerHTML = `<div role="alertdialog" aria-modal="true" aria-labelledby="titre-rendre" aria-describedby="texte-rendre">
+    <h2 id="titre-rendre">${ids.length > 1 ? `Rendre ${ids.length} cartes au MJ ?` : `Rendre « ${echap(noms[0])} » au MJ ?`}</h2>
+    <p id="texte-rendre">${ids.length > 1 ? `${noms.slice(0, 4).map(echap).join(", ")}${noms.length > 4 ? ` et ${noms.length - 4} autre${noms.length - 4 > 1 ? "s" : ""}` : ""} quitteront ta main.` : "Elle quittera ta main."}
+      Pour les retrouver, il faudra rescanner leur puce ou que le MJ te les redonne.</p>
+    <button class="bouton danger" id="confirmer-rendre">${ids.length > 1 ? `Rendre les ${ids.length} cartes` : "Rendre la carte"}</button>
+    <button class="bouton discret" id="garder">Garder</button>
+  </div>`;
+  document.body.appendChild(f);
+  const fermer = () => f.remove();
+  f.addEventListener("click", (e) => { if (e.target === f) fermer(); });
+  $("#garder", f).addEventListener("click", fermer);
+  $("#garder", f).focus();
+  $("#confirmer-rendre", f).addEventListener("click", async () => {
+    $("#confirmer-rendre", f).disabled = true;
+    etat.rendues = new Set(ids);
+    try {
+      await donnees.rendre(ids);
+      ids.forEach((id) => etat.main.delete(id));
+      fermer();
+      toast(ids.length > 1 ? `${ids.length} cartes rendues au MJ.` : `« ${noms[0]} » rendue au MJ.`);
+      apres?.();
+      rendre();
+    } catch (e) {
+      fermer();
+      toast(e?.message?.includes("Foundry") ? "Ta main suit ton personnage dans Foundry : retire l'objet là-bas." : "Les cartes n'ont pas pu être rendues.");
+    }
+  });
+}
+
+async function reprendreCartes(joueur, ids) {
+  const j = etat.joueurs.find((x) => x.id === joueur);
+  try {
+    await donnees.reprendre(joueur, ids);
+    ids.forEach((id) => etat.mains.get(joueur)?.delete(id));
+    toast(`${ids.length} carte${ids.length > 1 ? "s" : ""} reprise${ids.length > 1 ? "s" : ""} à ${j?.personnage || j?.nom}.`);
+    arreterSelection();
+  } catch { toast("Les cartes n'ont pas pu être reprises."); }
+}
+
 function brancherVignettes(zone) {
+  zone.querySelectorAll("[data-carte]").forEach((b) => {
+    if (etat.selection && selectionnable(b)) {
+      b.classList.add("selectionnable");
+      b.setAttribute("aria-pressed", etat.selection.ids.has(b.dataset.carte));
+    } else if (etat.selection) b.classList.add("hors-selection");
+  });
   zone.querySelectorAll("[data-carte]").forEach((b) => b.addEventListener("click", () => {
+    if (etat.selection) {
+      if (!selectionnable(b)) return;
+      const ids = etat.selection.ids;
+      const id = b.dataset.carte;
+      ids.has(id) ? ids.delete(id) : ids.add(id);
+      zone.querySelectorAll(`[data-carte="${CSS.escape(id)}"]`).forEach((x) => x.setAttribute("aria-pressed", ids.has(id)));
+      majBarreSelection();
+      return;
+    }
     const id = b.dataset.carte;
     ouvrirCarte(id, { mode: estNouvelle(etat.cartes.get(id)) ? "drame" : "doux" });
   }));
@@ -659,10 +796,12 @@ function rendreContenu() {
     if (!groupes.has(g)) groupes.set(g, []);
     groupes.get(g).push(c);
   }
-  zone.innerHTML = [...groupes].map(([g, cs]) =>
+  const outilSel = peutRendre() && liste.some((c) => etat.main.has(c.id)) ? `<div class="ligne-selection">${boutonSelection()}</div>` : "";
+  zone.innerHTML = outilSel + [...groupes].map(([g, cs]) =>
     `${groupes.size > 1 ? `<h2 class="groupe-titre">${echap(g.replace(/^Règles · /, "Règles : "))}</h2>` : ""}
      <div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`).join("");
   brancherVignettes(zone);
+  brancherBoutonsSelection(zone);
 }
 
 // ---------------------------------------------------------------------
@@ -783,11 +922,13 @@ function rendreMoment(zone) {
   const m = momentDe(etat.moment);
   const liste = filtrerRecherche(cartesVisibles()).filter((c) => m.sous.includes(c.sous_onglet)).sort((a, b) => a.ordre - b.ordre);
   const groupes = m.sous.map((s) => [s, liste.filter((c) => c.sous_onglet === s)]).filter(([, cs]) => cs.length);
-  zone.innerHTML = `<h2 class="moment-titre">${icone(m.icone)}${echap(m.libelle)}</h2>` + (groupes.length
+  const outilSel = peutRendre() && liste.some((c) => etat.main.has(c.id)) ? boutonSelection() : "";
+  zone.innerHTML = `<div class="ligne-selection"><h2 class="moment-titre">${icone(m.icone)}${echap(m.libelle)}</h2>${outilSel}</div>` + (groupes.length
     ? groupes.map(([g, cs]) => `<h3 class="groupe-titre">${echap(g.replace(/^Règles · /, "Règles : "))}</h3>
         <div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`).join("")
     : `<p class="vide"><strong>Rien pour ce moment</strong>Les cartes que tu recevras pour ${echap(m.libelle.toLowerCase())} apparaîtront ici.</p>`);
   brancherVignettes(zone);
+  brancherBoutonsSelection(zone);
 }
 
 // ---------------------------------------------------------------------
@@ -869,6 +1010,21 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "" } = {}) {
   scene.classList.add("monte");
   v.mode = mode;
   v.revele = false;
+  // déjà découverte : elle s'ouvre directement, face visible (sauf si l'on veut toujours le reveal)
+  const directe = etat.vues.has(id) && !revealToujours();
+  if (directe) {
+    carte3d.style.transition = "none";
+    carte3d.classList.add("face-visible");
+    v.revele = true;
+    voile.querySelector(".legende").classList.add("visible");
+    voile.querySelector(".actions-carte").classList.remove("attente");
+    if (estMJ()) rendrePanneauMJ(v);
+    voile.querySelector(".fermer").focus({ preventScroll: true });
+    await attendre(380);
+    carte3d.style.transition = "";
+    if (vueOuverte === v) scene.classList.remove("monte");
+    return;
+  }
   await attendre(380);
   if (vueOuverte !== v) return;
   scene.classList.remove("monte");
@@ -903,7 +1059,10 @@ async function reveler(v) {
   if (vueOuverte !== v) return;
   voile.querySelector(".legende").classList.add("visible");
   voile.querySelector(".actions-carte").classList.remove("attente");
-  if (!estMJ() && etat.main.has(carte.id) && !etat.vues.has(carte.id)) { marquerVue(carte.id); rendre(); }
+  if (!etat.vues.has(carte.id)) {
+    marquerVue(carte.id);
+    if (!estMJ() && etat.main.has(carte.id)) rendre();
+  }
   if (estMJ()) rendrePanneauMJ(v);
 }
 
@@ -958,6 +1117,10 @@ async function afficherPage(v, n, anime = true) {
     ? `<button class="bouton discret" id="tourner">${fs.length === 2 ? (v.page === 0 ? "Voir le verso" : "Voir le recto") : `${libellePage(fs[(v.page + 1) % fs.length])}`}</button>`
     : "";
   $("#tourner", actions)?.addEventListener("click", () => pageSuivante(v, 1));
+  if (peutRendre() && etat.main.has(v.carte.id)) {
+    actions.insertAdjacentHTML("beforeend", `<button class="bouton discret rendre" id="rendre-une">Rendre au MJ</button>`);
+    $("#rendre-une", actions).addEventListener("click", () => confirmerRendre([v.carte.id], () => fermerCarte()));
+  }
 }
 const pageSuivante = (v, d) => v.revele && v.faces.length > 1 && afficherPage(v, v.page + d);
 
@@ -1057,6 +1220,7 @@ function ouvrirMenu() {
     <p>Connecté en tant que ${echap(etat.profil.nom)}${estMJ() ? " (MJ)" : etat.profil.groupe === "foundry" ? ", groupe Foundry" : ", groupe présentiel"}.</p>
     ${DEMO ? "" : `<div class="champ"><label for="nouveau-mdp">Nouveau mot de passe</label><input id="nouveau-mdp" type="password" autocomplete="new-password" minlength="6"></div>
     <button class="bouton discret" id="changer-mdp">Changer le mot de passe</button>`}
+    ${caseReveal()}
     <button class="bouton" id="sortir">${DEMO ? "Quitter la démonstration" : "Se déconnecter"}</button>
     <button class="bouton discret" id="annuler">Fermer</button>
   </div>`;
@@ -1064,6 +1228,7 @@ function ouvrirMenu() {
   const fermer = () => f.remove();
   f.addEventListener("click", (e) => { if (e.target === f) fermer(); });
   $("#annuler", f).addEventListener("click", fermer);
+  brancherCaseReveal(f);
   $("#sortir", f).addEventListener("click", async () => { await donnees.deconnexion(); fermer(); location.reload(); });
   $("#changer-mdp", f)?.addEventListener("click", async () => {
     const mdp = $("#nouveau-mdp", f).value;
@@ -1198,8 +1363,9 @@ function rendreJoueurs(zone) {
           <option value="foundry" ${j.groupe === "foundry" ? "selected" : ""}>Foundry</option>
         </select>
         <button class="bouton discret" data-voir>${cartes.length ? "Voir sa main" : "Main vide"}</button>
+        ${cartes.length ? boutonSelection(j.id) : ""}
       </div>
-      <div class="grille" data-main hidden>${cartes.map((c) => vignette(c, { qte: main.get(c.id) })).join("")}</div>
+      <div class="grille" data-main ${etat.mainOuverte === j.id ? "" : "hidden"}>${cartes.map((c) => vignette(c, { qte: main.get(c.id) })).join("")}</div>
     </section>`;
   }).join("")}</div>`;
   zone.querySelectorAll(".joueur").forEach((s) => {
@@ -1209,14 +1375,19 @@ function rendreJoueurs(zone) {
       try { await donnees.majProfil(j.id, champs); Object.assign(j, champs); toast("Enregistré."); }
       catch { toast("La modification n'a pas été enregistrée."); }
     }));
-    $("[data-voir]", s).addEventListener("click", () => { const g = $("[data-main]", s); g.hidden = !g.hidden; });
+    $("[data-voir]", s).addEventListener("click", () => { const g = $("[data-main]", s); g.hidden = !g.hidden; etat.mainOuverte = g.hidden ? null : j.id; });
     brancherVignettes(s);
+    brancherBoutonsSelection(s);
   });
 }
 
 function rendreReglages(zone) {
   const scenarios = [...new Set([...etat.cartes.values()].filter((c) => c.dos_variantes).map((c) => c.scenario || c.categorie))].sort();
   zone.innerHTML = `
+    <section class="encart">
+      <h3>Affichage des cartes</h3>
+      ${caseReveal()}
+    </section>
     <section class="encart">
       <h3>Ajouter un joueur</h3>
       <p>Dans Supabase, ouvre <em>Authentication › Users › Add user › Create new user</em>. Adresse : <code>nom@corvan.local</code> (par exemple <code>alice@corvan.local</code>), choisis un mot de passe et coche <em>Auto Confirm User</em>. Le joueur se connecte ensuite ici avec « alice » et ce mot de passe.</p>
@@ -1241,6 +1412,7 @@ function rendreReglages(zone) {
       <p>Ouvre une carte du catalogue : son lien est en bas. Sur un téléphone Android avec Chrome, le bouton « Écrire sur une puce » l'enregistre directement ; sinon copie le lien dans l'application NFC Tools.</p>
     </section>
     <p class="groupe-titre">${etat.cartes.size} cartes au catalogue.</p>`;
+  brancherCaseReveal(zone);
   zone.querySelectorAll("[data-dos]").forEach((s) => s.addEventListener("change", async () => {
     await donnees.reglage("dos:" + s.dataset.dos, s.value);
     toast(`Dos ${s.value} pour ${s.dataset.dos}.`);
@@ -1341,6 +1513,8 @@ function creerApiDemo() {
     },
     async majProfil(id, champs) { Object.assign(joueurs.find((j) => j.id === id) || {}, champs); },
     async deconnexion() { profil = null; },
+    async rendre(ids) { let n = 0; for (const id of ids) if (mainAlice.delete(id)) n++; return n; },
+    async reprendre(joueur, ids) { if (joueur === "demo-alice") ids.forEach((id) => mainAlice.delete(id)); },
     abonner(r) { rappel = r; },
   };
 }
