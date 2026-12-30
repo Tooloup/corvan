@@ -244,7 +244,7 @@ main { padding: 6px 16px 24px; }
 @keyframes respire { 50% { opacity: 0.55; } }
 .reflet {
   position: absolute; inset: 0; pointer-events: none; mix-blend-mode: soft-light; transform: translateZ(2px);
-  -webkit-mask: var(--masque) center / contain no-repeat; mask: var(--masque) center / contain no-repeat;
+  -webkit-mask: var(--masque) var(--masque-pos, center) / var(--masque-taille, contain) no-repeat; mask: var(--masque) var(--masque-pos, center) / var(--masque-taille, contain) no-repeat;
   background: radial-gradient(circle at var(--gx, 50%) var(--gy, 30%), rgba(255, 245, 225, 0.55), transparent 55%);
   opacity: var(--go, 0); transition: opacity 0.3s;
 }
@@ -726,3 +726,8 @@ button.ligne-case:hover { border-color: var(--or); }
   .grille { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
   .vignette .nom { font-size: 18px; }
 }
+
+/* livret : une seule page de la planche à la fois */
+.carte3d .face img.moitie-g, .carte3d .face img.moitie-d { object-fit: cover; }
+.carte3d .face img.moitie-g { object-position: 0% 50%; }
+.carte3d .face img.moitie-d { object-position: 100% 50%; }

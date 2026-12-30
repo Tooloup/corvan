@@ -187,7 +187,18 @@ function facesDe(carte, { versionMJ = false } = {}) {
     const dos = variantes.includes(pref) ? pref : variantes[0];
     fs = fs.filter((f) => !f.dos || f.dos === dos);
   }
-  return fs;
+  return pagesLivret(fs);
+}
+// Un livret est imprimé en deux planches de deux pages (extérieur : 4e de couverture | couverture ;
+// intérieur : page 1 | page 2). On le montre une page à la fois, dans l'ordre de lecture.
+function pagesLivret(fs) {
+  const ext = fs.find((f) => f.face.startsWith("livret 1"));
+  const int = fs.find((f) => f.face.startsWith("livret 2"));
+  if (!ext && !int) return fs;
+  const moitie = (f, cote) => ({ ...f, moitie: cote, largeur: f.largeur ? f.largeur / 2 : f.largeur });
+  const pages = [ext && moitie(ext, "d"), int && moitie(int, "g"), int && moitie(int, "d"), ext && moitie(ext, "g")].filter(Boolean);
+  pages.forEach((pg, i) => { pg.livret = `${i + 1}/${pages.length}`; });
+  return [...fs.filter((f) => !f.face.startsWith("livret")), ...pages];
 }
 function vignetteDe(carte) {
   const fs = facesDe(carte);
@@ -195,6 +206,7 @@ function vignetteDe(carte) {
 }
 function libellePage(f) {
   if (f.extra === "fiche A5") return "Fiche A5";
+  if (f.livret) return `Livret ${f.livret}`;
   if (f.face.startsWith("livret")) return f.face.replace("livret", "Livret");
   return f.face === "recto" ? "Recto" : f.face.replace("verso", "Verso");
 }
@@ -1540,8 +1552,13 @@ async function afficherPage(v, n, anime = true) {
   } else {
     img.src = src;
   }
+  const moitie = fs[v.page].moitie;
+  img.className = moitie ? `moitie-${moitie}` : "";
   img.alt = `${v.carte.nom}, ${libellePage(fs[v.page]).toLowerCase()}`;
-  v.voile.querySelector(".reflet").style.setProperty("--masque", `url("${src}")`);
+  const reflet = v.voile.querySelector(".reflet");
+  reflet.style.setProperty("--masque", `url("${src}")`);
+  reflet.style.setProperty("--masque-pos", moitie ? (moitie === "g" ? "0% 50%" : "100% 50%") : "center");
+  reflet.style.setProperty("--masque-taille", moitie ? "auto 100%" : "contain");
   const pages = v.voile.querySelector(".pages");
   pages.innerHTML = fs.length > 1 ? fs.map((f, i) => `<button aria-label="${libellePage(f)}" aria-current="${i === v.page}" data-p="${i}"></button>`).join("") : "";
   pages.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", () => afficherPage(v, +b.dataset.p)));
