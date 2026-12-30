@@ -997,7 +997,7 @@ function rendreHub(zone) {
 // ---------------------------------------------------------------------
 //  Équipement porté (poupée) : cases autour d'une silhouette
 // ---------------------------------------------------------------------
-const ICONES_CASE = {"tete": "<path d=\"M5 16 C5 8 9 4 13 4 C17 4 21 8 21 16 L21 20 L5 20 Z\"/><path d=\"M13 4 L13 20\"/><path d=\"M8 13 L18 13\"/>", "cape": "<path d=\"M9 4 L17 4 L22 22 L4 22 Z\"/><path d=\"M9 4 C11 7 15 7 17 4\"/><path d=\"M13 7 L13 22\"/>", "tenue": "<path d=\"M9 4 L17 4 L22 9 L19 12 L19 22 L7 22 L7 12 L4 9 Z\"/><path d=\"M10 4 C11 7 15 7 16 4\"/>", "gants": "<path d=\"M8 22 L8 11 L9 6 L11 6 L11 11 L12 4 L14 4 L14 11 L15 5 L17 5 L17 12 L19 9 L21 10 L18 22 Z\"/>", "armure": "<path d=\"M6 5 L20 5 L22 12 L19 22 L7 22 L4 12 Z\"/><path d=\"M13 5 L13 22\"/><path d=\"M6 12 L20 12\"/>", "amulette": "<path d=\"M6 3 C6 12 20 12 20 3\"/><path d=\"M13 11 L13 14\"/><path d=\"M13 14 L17 19 L13 24 L9 19 Z\"/>", "ceinture": "<path d=\"M2 10 L24 10 L24 16 L2 16 Z\"/><path d=\"M10 8 L16 8 L16 18 L10 18 Z\"/><path d=\"M13 13 L16 13\"/>", "bague": "<circle cx=\"13\" cy=\"16\" r=\"6\"/><path d=\"M10 9 L13 5 L16 9 Z\"/>", "bottes": "<path d=\"M8 3 L14 3 L14 16 L21 18 L22 22 L8 22 Z\"/><path d=\"M8 7 L14 7\"/>", "bouclier": "<path d=\"M13 3 L21 6 C21 15 18 20 13 23 C8 20 5 15 5 6 Z\"/><path d=\"M13 3 L13 23\"/>", "arme": "<path d=\"M19 3 L22 3 L22 6 L11 17 L9 15 Z\"/><path d=\"M7 13 L13 19\"/><path d=\"M8 18 L4 22\"/>"};
+const ICONES_CASE = {"tete": "<path d=\"M5 16 C5 8 9 4 13 4 C17 4 21 8 21 16 L21 20 L5 20 Z\"/><path d=\"M13 4 L13 20\"/><path d=\"M8 13 L18 13\"/>", "cape": "<path d=\"M9 4 L17 4 L22 22 L4 22 Z\"/><path d=\"M9 4 C11 7 15 7 17 4\"/><path d=\"M13 7 L13 22\"/>", "tenue": "<path d=\"M9 4 L17 4 L22 9 L19 12 L19 22 L7 22 L7 12 L4 9 Z\"/><path d=\"M10 4 C11 7 15 7 16 4\"/>", "gants": "<path d=\"M8 22 L8 11 L9 6 L11 6 L11 11 L12 4 L14 4 L14 11 L15 5 L17 5 L17 12 L19 9 L21 10 L18 22 Z\"/>", "armure": "<path d=\"M6 5 L20 5 L22 12 L19 22 L7 22 L4 12 Z\"/><path d=\"M13 5 L13 22\"/><path d=\"M6 12 L20 12\"/>", "amulette": "<path d=\"M6 3 C6 12 20 12 20 3\"/><path d=\"M13 11 L13 14\"/><path d=\"M13 14 L17 19 L13 24 L9 19 Z\"/>", "ceinture": "<path d=\"M2 10 L24 10 L24 16 L2 16 Z\"/><path d=\"M10 8 L16 8 L16 18 L10 18 Z\"/><path d=\"M13 13 L16 13\"/>", "bague": "<circle cx=\"13\" cy=\"16\" r=\"6\"/><path d=\"M10 9 L13 5 L16 9 Z\"/>", "bottes": "<path d=\"M8 3 L14 3 L14 16 L21 18 L22 22 L8 22 Z\"/><path d=\"M8 7 L14 7\"/>", "bouclier": "<path d=\"M13 3 L21 6 C21 15 18 20 13 23 C8 20 5 15 5 6 Z\"/><path d=\"M13 3 L13 23\"/>", "arme": "<path d=\"M19 3 L22 3 L22 6 L11 17 L9 15 Z\"/><path d=\"M7 13 L13 19\"/><path d=\"M8 18 L4 22\"/>","sangle":"<path d=\"M3 4 L23 22\"/><path d=\"M7 4 L25 20\" opacity=\"0.5\"/><path d=\"M9 12 L17 12 L17 21 C17 23 9 23 9 21 Z\"/><path d=\"M9 15 L17 15\"/>"};
 const CASES = [
   { cle: "tete", libelle: "Tête", x: 10, y: 16, w: 64, h: 84, icone: "tete", indice: "casque ou couronne" },
   { cle: "cape", libelle: "Cape", x: 10, y: 129, w: 64, h: 84, icone: "cape", indice: "ou fourrure" },
@@ -1010,7 +1010,15 @@ const CASES = [
   { cle: "main_d", libelle: "Main droite", x: 18, y: 486, w: 84, h: 108, icone: "arme", indice: "arme" },
   { cle: "bottes", libelle: "Bottes", x: 153, y: 494, w: 64, h: 84, icone: "bottes", indice: "une paire" },
   { cle: "main_g", libelle: "Main gauche", x: 268, y: 486, w: 84, h: 108, icone: "bouclier", indice: "bouclier ou arme à une main" },
+  // à la ceinture ou en bandoulière : 3 emplacements, armes ou objets légers ou normaux
+  { cle: "sangle1", libelle: "Ceinture ou bandoulière 1", court: "", x: 61, y: 650, w: 72, h: 96, icone: "sangle", indice: "arme ou objet", sangle: true },
+  { cle: "sangle2", libelle: "Ceinture ou bandoulière 2", court: "", x: 149, y: 650, w: 72, h: 96, icone: "sangle", indice: "arme ou objet", sangle: true },
+  { cle: "sangle3", libelle: "Ceinture ou bandoulière 3", court: "", x: 237, y: 650, w: 72, h: 96, icone: "sangle", indice: "arme ou objet", sangle: true },
 ];
+const HAUTEUR_POUPEE = 800;
+const SANGLES = new Set(["sangle1", "sangle2", "sangle3"]);
+// ce qui peut se porter à la ceinture ou en bandoulière : les armes et boucliers, et les objets d'inventaire qui ne se portent pas sur le corps
+const vaALaSangle = (c) => /Une main|Deux mains|Bouclier/.test(c?.emplacement || "") || (!c?.emplacement && c?.onglet === "Inventaire");
 const JETON_CASES = { "Une main": ["main"], "Deux mains": ["main_d", "main_g"], "Bouclier": ["main_g"], "Corps (armure)": ["armure"],
   "Tête": ["tete"], "Tenue": ["tenue"], "Cape": ["cape"], "Gants": ["gants"], "Bottes": ["bottes"], "Ceinture": ["ceinture"],
   "Amulette": ["amulette"], "Bague": ["bague"] };
@@ -1024,6 +1032,7 @@ function compatibles(cle) {
   const res = [];
   for (const [id] of etat.main) {
     const c = etat.cartes.get(id);
+    if (SANGLES.has(cle)) { if (vaALaSangle(c)) res.push({ c, cases: [cle] }); continue; }
     const f = facons(c).find((l) => l.includes(cle) || (l.includes("main") && (cle === "main_d" || cle === "main_g")));
     if (f) res.push({ c, cases: f.map((x) => (x === "main" ? cle : x)) });
   }
@@ -1082,13 +1091,14 @@ function rendrePoupee(zone) {
         const cs = portesDans(k.cle);
         return `<button class="case-equip${cs.length ? " pleine" : ""}" data-case="${k.cle}" style="left:${k.x}px;top:${k.y}px;width:${k.w}px;height:${k.h}px"
           aria-label="${k.libelle} : ${cs.length ? echap(cs.map((c) => c.nom).join(", ")) : "vide"}" ${peutEquiper() || cs.length ? "" : "disabled"}>${vignetteCase(k)}</button>
-          <span class="libelle-case" style="left:${k.x - 8}px;top:${k.y + k.h + 4}px;width:${k.w + 16}px">${k.libelle}</span>`;
+          ${k.sangle ? "" : `<span class="libelle-case" style="left:${k.x - 8}px;top:${k.y + k.h + 4}px;width:${k.w + 16}px">${k.libelle}</span>`}`;
       }).join("")}
-      <p class="regle-mains">Deux mains : deux armes à une main, une arme et un bouclier, ou une arme à deux mains.</p>
+      <p class="titre-sangles"><span></span>À la ceinture ou en bandoulière<span></span></p>
+      <p class="regle-mains">Deux mains : deux armes à une main, une arme et un bouclier, ou une arme à deux mains. Ceinture ou bandoulière : trois armes ou objets légers ou normaux.</p>
     </div></div>
   </section>`;
   const cadre = $(".poupee-cadre", zone), poupee = $(".poupee", zone);
-  const ajuster = () => { const z = Math.min(1.35, cadre.clientWidth / 370); poupee.style.setProperty("--z", z.toFixed(3)); cadre.style.height = `${Math.round(656 * z)}px`; };
+  const ajuster = () => { const z = Math.min(1.35, cadre.clientWidth / 370); poupee.style.setProperty("--z", z.toFixed(3)); cadre.style.height = `${Math.round(HAUTEUR_POUPEE * z)}px`; };
   ajuster();
   if (!etat.ajustePoupee) { etat.ajustePoupee = true; addEventListener("resize", () => { const c = $(".poupee-cadre"); if (c) rendreContenu(); }); }
   $("#vers-inventaire", zone).addEventListener("click", () => choisirRayon({ rM: "equipement" }));
