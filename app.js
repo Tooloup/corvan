@@ -1238,6 +1238,7 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
     <div class="brume" aria-hidden="true"><span></span><span></span><span></span></div>
     <canvas class="braises" aria-hidden="true"></canvas>
     <button class="fermer" aria-label="Fermer">${icone("i-fermer")}</button>
+    <button class="accueil-carte" aria-label="Revenir à l'accueil">${sceau("")}</button>
     <div class="colonne-vue">
       <div class="scene">
         ${eventail(v)}
@@ -1275,7 +1276,18 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
   voile.style.setProperty("--ratio-carte", ratio.toFixed(3));
 
   voile.querySelector(".fermer").addEventListener("click", () => fermerCarte());
-  voile.addEventListener("click", (e) => { if (e.target === voile || e.target.classList.contains("colonne-vue")) fermerCarte(); });
+  voile.querySelector(".accueil-carte").addEventListener("click", (e) => {
+    e.stopPropagation();
+    fermerCarte();
+    etat.surHub = true; etat.poupee = false; etat.moment = null;
+    rendre(); scrollTo({ top: 0 });
+  });
+  // toucher n'importe où ailleurs que sur la carte (ou un bouton, la fiche…) referme la vue
+  voile.addEventListener("click", (e) => {
+    if (e.target.closest(".scene, button, a, input, select, textarea, label, details, .panneau-mj, .pile-retour")) return;
+    if (getSelection()?.toString()) return;
+    fermerCarte();
+  });
   document.addEventListener("keydown", toucheVue);
   brancherInclinaison(v);
 
