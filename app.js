@@ -1274,7 +1274,7 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
   brancherEventail(v);
   voile.querySelectorAll("[data-trait]").forEach((b) => b.addEventListener("click", (e) => {
     e.stopPropagation();
-    const ids = traitsDe(carte).map((t) => t.id);
+    const ids = [...traitsDe(carte), ...renvoisDe(carte)].map((t) => t.id);
     ouvrirCarte(b.dataset.trait, { mode: "doux", liste: ids, depuis: "droite", retour: { id: carte.id, liste: v.liste, nom: carte.nom } });
   }));
   // tout ce qui bouge derrière le voile est mis en pause : le téléphone ne calcule que la carte
@@ -1375,9 +1375,45 @@ function traitsDe(carte) {
   }
   return trouves.map((id) => etat.cartes.get(id)).sort((a, b) => texte.indexOf(plat(a.nom)) - texte.indexOf(plat(b.nom)));
 }
+// Renvois : les mots en MAJUSCULES des textes d'une carte (RENVERSER, MÊLÉE, OUVRIR LA MARCHE…) qui sont le nom d'une autre carte
+const MOT_MAJ = /[A-ZÀÂÄÉÈÊËÎÏÔÖÙÛÜÇŒÆ][A-ZÀÂÄÉÈÊËÎÏÔÖÙÛÜÇŒÆ'’-]{2,}(?:\s+(?:[A-ZÀÂÄÉÈÊËÎÏÔÖÙÛÜÇŒÆ'’-]{2,}|À|D'|L'))*/g;
+function indexNoms() {
+  if (etat.indexNoms?.taille === etat.cartes.size) return etat.indexNoms.m;
+  const m = new Map();
+  for (const c of etat.cartes.values()) {
+    const k = plat(c.nom).replace(/’/g, "'");
+    const deja = m.get(k);
+    if (!deja || (deja.acces !== "aide" && c.acces === "aide")) m.set(k, c);
+  }
+  etat.indexNoms = { m, taille: etat.cartes.size };
+  return m;
+}
+function trouverNom(mot) {
+  const m = indexNoms();
+  const k = plat(mot).replace(/’/g, "'").replace(/\s+/g, " ").trim();
+  const essais = [k, k.replace(/es$/, ""), k.replace(/s$/, ""), k.replace(/e$/, ""), k.replace(/ez\b/, "er"), k.replace(/^ouvre /, "ouvrir ")];
+  for (const e of essais) if (m.has(e)) return m.get(e);
+  return null;
+}
+function renvoisDe(carte) {
+  if (!carte) return [];
+  if (carte._renvois) return carte._renvois;
+  const traits = new Set(traitsDe(carte).map((t) => t.id));
+  const res = [];
+  for (const [k, v] of Object.entries(carte.details || {})) {
+    if (k === "Source" || k === "Traits") continue;
+    for (const mot of String(v).match(MOT_MAJ) || []) {
+      const c = trouverNom(mot);
+      if (c && c.id !== carte.id && !traits.has(c.id) && !res.includes(c)) res.push(c);
+    }
+  }
+  return (carte._renvois = res);
+}
 const puceTraits = (carte) => {
-  const ts = traitsDe(carte);
-  return ts.length ? `<div class="traits-carte"><span>Traits</span>${ts.map((t) => `<button class="puce-trait" data-trait="${t.id}">${echap(t.nom)}</button>`).join("")}</div>` : "";
+  const ts = traitsDe(carte), rs = renvoisDe(carte);
+  const puces = (l) => l.map((t) => `<button class="puce-trait" data-trait="${t.id}">${echap(t.nom)}</button>`).join("");
+  return (ts.length ? `<div class="traits-carte"><span>Traits</span>${puces(ts)}</div>` : "")
+    + (rs.length ? `<div class="traits-carte renvois"><span>Voir aussi</span>${puces(rs)}</div>` : "");
 };
 
 const ATTRIBUTS = ["Force", "Agilité", "Esprit", "Empathie"];
