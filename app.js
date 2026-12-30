@@ -59,7 +59,7 @@ const etat = {
   filtresOuverts: false,
   recherche: "",
   vueMJ: "catalogue",
-  filtreMJ: { onglet: "Tout", sous: "", scenario: "", moment: "" },
+  filtreMJ: { onglet: "Tout", sous: "", scenario: "", moment: "", paquet: "" },
   limite: 150,
 };
 
@@ -128,6 +128,8 @@ addEventListener("popstate", () => {
   if ($(".tiroir")) { fermerTiroir(); return remettre(); }
   if (vueOuverte) { if (!revenirPile(vueOuverte)) fermerCarte(); return remettre(); }
   if (etat.selection) { arreterSelection(); return remettre(); }
+  if (!etat.surHub && estMJ() && etat.vueMJ === "catalogue" && etat.filtreMJ.sous) { etat.filtreMJ.sous = ""; rendre(); scrollTo({ top: 0 }); return remettre(); }
+  if (!etat.surHub && groupeOuvert()) { etat.groupe = null; rendreContenu(); scrollTo({ top: 0 }); return remettre(); }
   if (!etat.surHub) { etat.surHub = true; etat.poupee = false; etat.moment = null; rendre(); scrollTo({ top: 0 }); return remettre(); }
   if (!confirmerSortie()) { sortieVoulue = true; return history.back(); }
   remettre();
@@ -695,7 +697,7 @@ function filtrerRecherche(liste) {
 function nombreFiltresActifs() {
   if (!estMJ()) return etat.sous !== "Tout" ? 1 : 0;
   const f = etat.filtreMJ;
-  return (f.onglet !== "Tout" ? 1 : 0) + (f.sous ? 1 : 0) + (f.scenario ? 1 : 0) + (f.moment ? 1 : 0);
+  return (f.onglet !== "Tout" ? 1 : 0) + (f.sous ? 1 : 0) + (f.scenario ? 1 : 0) + (f.moment ? 1 : 0) + (f.paquet ? 1 : 0);
 }
 
 function rendreFiltres() {
@@ -716,10 +718,12 @@ function rendreFiltres() {
       <div class="filtres-mj">
         <select id="f-sous" aria-label="Sous-catégorie"><option value="">Toutes les catégories</option>${sous.map((s) => `<option ${s === f.sous ? "selected" : ""}>${echap(s)}</option>`).join("")}</select>
         <select id="f-scen" aria-label="Scénario"><option value="">Tous les scénarios</option>${scen.map((s) => `<option ${s === f.scenario ? "selected" : ""}>${echap(s)}</option>`).join("")}</select>
+        ${avecPaquets() ? `<select id="f-paquet" aria-label="Paquet"><option value="">Tous les paquets</option>${[["presentiel", "Paquet présentiel"], ["foundry", "Paquet Foundry"], ["aucun", "Hors des paquets"]].map(([v, l]) => `<option value="${v}" ${f.paquet === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
       </div>`;
     zone.querySelectorAll("[data-o]").forEach((b) => b.addEventListener("click", () => { f.onglet = b.dataset.o; f.sous = ""; f.moment = ""; etat.limite = 150; rendre(); }));
     $("#f-sous").addEventListener("change", (e) => { f.sous = e.target.value; f.moment = ""; etat.limite = 150; rendre(); });
     $("#f-scen").addEventListener("change", (e) => { f.scenario = e.target.value; etat.limite = 150; rendreFiltres(); rendreContenu(); });
+    $("#f-paquet")?.addEventListener("change", (e) => { f.paquet = e.target.value; etat.limite = 150; rendreFiltres(); rendreContenu(); });
     return;
   }
   $("#bouton-filtres").hidden = !!etat.moment;
@@ -803,6 +807,23 @@ function majBarreSelection() {
   });
 }
 
+// petite fenêtre de confirmation ; résout à true si l'on confirme
+function confirmer(titre, texte, oui) {
+  return new Promise((ok) => {
+    const f = document.createElement("div");
+    f.className = "feuille";
+    f.innerHTML = `<div role="alertdialog" aria-modal="true" aria-labelledby="titre-conf" aria-describedby="texte-conf">
+      <h2 id="titre-conf">${echap(titre)}</h2><p id="texte-conf">${echap(texte)}</p>
+      <button class="bouton" id="conf-oui">${echap(oui)}</button><button class="bouton discret" id="conf-non">Annuler</button></div>`;
+    document.body.appendChild(f);
+    const fin = (r) => { f.remove(); ok(r); };
+    f.addEventListener("click", (e) => { if (e.target === f) fin(false); });
+    $("#conf-non", f).addEventListener("click", () => fin(false));
+    $("#conf-oui", f).addEventListener("click", () => fin(true));
+    $("#conf-non", f).focus();
+  });
+}
+
 function confirmerRendre(ids, apres) {
   const noms = ids.map((id) => etat.cartes.get(id)?.nom).filter(Boolean);
   const f = document.createElement("div");
@@ -870,6 +891,50 @@ function brancherVignettes(zone) {
   }));
 }
 
+// ---- Catégories : quand une vue contient plusieurs catégories, on montre d'abord un bouton par catégorie
+const contexteVue = () => (estMJ() ? `mj|${etat.filtreMJ.onglet}|${etat.filtreMJ.moment}` : `${etat.onglet}|${etat.sous}|${etat.moment || ""}`);
+const groupeOuvert = () => (etat.groupe?.ctx === contexteVue() ? etat.groupe.g : null);
+const libelleGroupe = (g) => g.replace(/^Règles · /, "");
+function tuilesGroupes(groupes) {
+  // les chapitres de règles, mêlés à d'autres catégories, se rangent derrière un seul bouton « Règles »
+  const regles = groupes.filter(([g]) => g.startsWith("Règles · "));
+  if (!estMJ() && regles.length && regles.length < groupes.length) {
+    const i = groupes.indexOf(regles[0]);
+    groupes = groupes.filter(([g]) => !g.startsWith("Règles · "));
+    groupes.splice(i, 0, ["Règles", regles.flatMap(([, cs]) => cs), true]);
+  }
+  return `<div class="tuiles-groupes">${groupes.map(([g, cs, rayon]) => {
+    const imgs = cs.slice(0, 3).map(vignetteDe).filter(Boolean);
+    const nouvelles = cs.filter(estNouvelle).length;
+    return `<button class="tuile-groupe" ${rayon ? `data-vers-sous="${echap(g)}"` : `data-groupe="${echap(g)}"`}>
+      <span class="tuile-pile">${imgs.map((k, i) => `<img src="${urlImage(k, "t")}" alt="" loading="lazy" style="--i:${i};--n:${imgs.length}">`).join("") || `<span class="dos-corvan">${sceau("")}</span>`}</span>
+      <span class="tuile-texte"><strong>${echap(libelleGroupe(g))}</strong><span>${rayon ? `${regles.length} chapitres, ` : ""}${cs.length} carte${cs.length > 1 ? "s" : ""}</span></span>
+      ${nouvelles ? `<span class="pastille" aria-label="${nouvelles} à révéler">${nouvelles}</span>` : ""}
+    </button>`;
+  }).join("")}</div>`;
+}
+// grille complète si une seule catégorie ou une recherche en cours ; sinon les boutons, ou la catégorie choisie
+function afficherGroupes(groupes, { titreNiveau = "h2" } = {}) {
+  const ouvert = groupeOuvert();
+  const choisi = ouvert && groupes.find(([g]) => g === ouvert);
+  if (choisi) {
+    const [g, cs] = choisi;
+    return `<div class="ligne-groupe"><button class="bouton-selection" id="toutes-categories">← Toutes les catégories</button><${titreNiveau} class="groupe-titre">${echap(libelleGroupe(g))}</${titreNiveau}></div>
+      <div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`;
+  }
+  if (groupes.length > 1 && !etat.recherche.trim()) return tuilesGroupes(groupes);
+  return groupes.map(([g, cs]) => `${groupes.length > 1 ? `<${titreNiveau} class="groupe-titre">${echap(g.replace(/^Règles · /, "Règles : "))}</${titreNiveau}>` : ""}
+     <div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`).join("");
+}
+function brancherGroupes(zone) {
+  zone.querySelectorAll("[data-groupe]").forEach((b) => b.addEventListener("click", () => {
+    etat.groupe = { ctx: contexteVue(), g: b.dataset.groupe };
+    rendreContenu(); scrollTo({ top: 0 });
+  }));
+  $("#toutes-categories", zone)?.addEventListener("click", () => { etat.groupe = null; rendreContenu(); scrollTo({ top: 0 }); });
+  zone.querySelectorAll("[data-vers-sous]").forEach((b) => b.addEventListener("click", () => { etat.sous = b.dataset.versSous; etat.groupe = null; rendre(); scrollTo({ top: 0 }); }));
+}
+
 function rendreContenu() {
   const zone = $("#contenu");
   if (!zone) return;
@@ -896,9 +961,8 @@ function rendreContenu() {
     groupes.get(g).push(c);
   }
   const outilSel = peutRendre() && liste.some((c) => etat.main.has(c.id)) ? `<div class="ligne-selection">${boutonSelection()}</div>` : "";
-  zone.innerHTML = outilSel + [...groupes].map(([g, cs]) =>
-    `${groupes.size > 1 ? `<h2 class="groupe-titre">${echap(g.replace(/^Règles · /, "Règles : "))}</h2>` : ""}
-     <div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`).join("");
+  zone.innerHTML = outilSel + afficherGroupes([...groupes]);
+  brancherGroupes(zone);
   brancherVignettes(zone);
   brancherBoutonsSelection(zone);
 }
@@ -1199,9 +1263,9 @@ function rendreMoment(zone) {
   const groupes = m.sous.map((s) => [s, liste.filter((c) => c.sous_onglet === s)]).filter(([, cs]) => cs.length);
   const outilSel = peutRendre() && liste.some((c) => etat.main.has(c.id)) ? boutonSelection() : "";
   zone.innerHTML = `<div class="ligne-selection"><h2 class="moment-titre">${icone(m.icone)}${echap(m.libelle)}</h2>${outilSel}</div>` + (groupes.length
-    ? groupes.map(([g, cs]) => `<h3 class="groupe-titre">${echap(g.replace(/^Règles · /, "Règles : "))}</h3>
-        <div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`).join("")
+    ? afficherGroupes(groupes, { titreNiveau: "h3" })
     : `<p class="vide"><strong>Rien pour ce moment</strong>Les cartes que tu recevras pour ${echap(m.libelle.toLowerCase())} apparaîtront ici.</p>`);
+  brancherGroupes(zone);
   brancherVignettes(zone);
   brancherBoutonsSelection(zone);
 }
@@ -1832,25 +1896,78 @@ function ouvrirMenu() {
 // ---------------------------------------------------------------------
 //  Écrans du MJ
 // ---------------------------------------------------------------------
+// ---- Paquets : chaque groupe de joueurs a le sien (cartes physiques NFC, ou cartes de Foundry)
+const avecPaquets = () => [...etat.cartes.values()].some((c) => c.paquet_foundry || c.paquet_presentiel);
+const dansPaquet = (c, groupe) => !avecPaquets() || (groupe === "foundry" ? !!c.paquet_foundry : (c.paquet_presentiel || 0) > 0);
+// exemplaires du paquet présentiel déjà dans la main d'un joueur présentiel
+const distribues = (c) => etat.joueurs.filter((j) => j.groupe !== "foundry").reduce((n, j) => n + (etat.mains.get(j.id)?.get(c.id) || 0), 0);
+// ce qui reste à piocher pour ce joueur : présentiel, chaque exemplaire pas encore distribué ; Foundry, chaque carte qu'il n'a pas
+function piocheDe(j, sous) {
+  const l = [];
+  for (const c of etat.cartes.values()) {
+    if (!dansPaquet(c, j.groupe) || (sous && c.sous_onglet !== sous)) continue;
+    const n = j.groupe === "foundry" ? (etat.mains.get(j.id)?.has(c.id) ? 0 : 1) : c.paquet_presentiel - distribues(c);
+    for (let i = 0; i < n; i++) l.push(c);
+  }
+  return l;
+}
+function piocher(j) {
+  const sous = [...new Set([...etat.cartes.values()].filter((c) => dansPaquet(c, j.groupe)).map((c) => c.sous_onglet))].sort();
+  const f = document.createElement("div");
+  f.className = "feuille";
+  f.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="titre-pioche">
+    <h2 id="titre-pioche">Piocher pour ${echap(j.personnage || j.nom)}</h2>
+    <p>Dans le paquet ${nomGroupe(j.groupe)}${j.groupe === "foundry" ? ", parmi les cartes qu'il n'a pas encore" : ", parmi les exemplaires pas encore distribués"}. La carte tirée lui est donnée et l'attend sur son accueil.</p>
+    ${sous.map((x) => { const n = piocheDe(j, x).length; return `<button class="bouton discret" data-pioche="${echap(x)}" ${n ? "" : "disabled"}>${echap(x)}<small> · ${n} restante${n > 1 ? "s" : ""}</small></button>`; }).join("")}
+    <button class="bouton discret" id="pioche-annuler">Annuler</button></div>`;
+  document.body.appendChild(f);
+  f.addEventListener("click", (e) => { if (e.target === f) f.remove(); });
+  $("#pioche-annuler", f).addEventListener("click", () => f.remove());
+  f.querySelectorAll("[data-pioche]").forEach((b) => b.addEventListener("click", async () => {
+    const tas = piocheDe(j, b.dataset.pioche);
+    if (!tas.length) return;
+    const c = tas[Math.floor(Math.random() * tas.length)];
+    f.remove();
+    try {
+      const q = await donnees.donner(j.id, c.id, 1);
+      etat.mains.get(j.id).set(c.id, q);
+      toast(`${j.personnage || j.nom} pioche « ${c.nom} ».`, 4200);
+      rendreContenu();
+    } catch { toast("La pioche n'a pas pu être donnée."); }
+  }));
+}
+const nomGroupe = (g) => (g === "foundry" ? "Foundry" : "présentiel");
+
 function cartesCatalogue() {
   const f = etat.filtreMJ;
   let l = [...etat.cartes.values()].filter((c) =>
     (f.onglet === "Tout" || c.onglet === f.onglet) && dansSous(c, f.sous) && (!f.scenario || c.scenario === f.scenario)
-    && (!f.moment || momentDe(f.moment).sous.includes(c.sous_onglet)));
+    && (!f.moment || momentDe(f.moment).sous.includes(c.sous_onglet))
+    && (!f.paquet || (f.paquet === "aucun" ? !c.paquet_foundry && !c.paquet_presentiel : dansPaquet(c, f.paquet))));
   return filtrerRecherche(l).sort((a, b) => a.ordre - b.ordre);
 }
 
 function rendreCatalogue(zone) {
   const liste = cartesCatalogue();
   const f = etat.filtreMJ;
+  if (!f.sous && !etat.recherche.trim() && !f.scenario && !f.paquet) {
+    const groupes = new Map();
+    for (const c of liste) { const g = c.sous_onglet || "Divers"; if (!groupes.has(g)) groupes.set(g, []); groupes.get(g).push(c); }
+    if (groupes.size > 1) {
+      zone.innerHTML = `<p class="groupe-titre">${liste.length} cartes, ${groupes.size} catégories</p>` + tuilesGroupes([...groupes]);
+      zone.querySelectorAll("[data-groupe]").forEach((b) => b.addEventListener("click", () => { f.sous = b.dataset.groupe; etat.limite = 150; rendre(); scrollTo({ top: 0 }); }));
+      return;
+    }
+  }
   const groupeDonnable = (f.sous || f.scenario) && liste.length > 1 && liste.length <= 300;
-  zone.innerHTML = `
+  zone.innerHTML = `${f.sous ? `<div class="ligne-groupe"><button class="bouton-selection" id="toutes-categories">← Toutes les catégories</button><h2 class="groupe-titre">${echap(libelleGroupe(f.sous))}</h2></div>` : ""}
     <p class="groupe-titre">${liste.length} carte${liste.length > 1 ? "s" : ""}
       ${groupeDonnable ? ` — <button class="lien" id="donner-groupe">donner ces ${liste.length} cartes à un joueur</button>` : ""}</p>
     ${liste.length ? `<div class="grille">${liste.slice(0, etat.limite).map((c) => vignette(c)).join("")}</div>` : `<p class="vide"><strong>Aucune carte</strong>Change les filtres ou la recherche.</p>`}
     ${liste.length > etat.limite ? `<button class="bouton discret plus" id="plus">Afficher plus (${liste.length - etat.limite} restantes)</button>` : ""}`;
   brancherVignettes(zone);
   $("#plus", zone)?.addEventListener("click", () => { etat.limite += 300; rendreContenu(); });
+  $("#toutes-categories", zone)?.addEventListener("click", () => { f.sous = ""; etat.limite = 150; rendre(); scrollTo({ top: 0 }); });
   $("#donner-groupe", zone)?.addEventListener("click", () => choisirJoueur(`Donner ${liste.length} cartes`, async (j) => {
     for (const c of liste) {
       if (!etat.mains.get(j.id)?.has(c.id)) { await donnees.donner(j.id, c.id, 1); etat.mains.get(j.id).set(c.id, 1); }
@@ -1864,7 +1981,7 @@ function choisirJoueur(titre, action) {
   const f = document.createElement("div");
   f.className = "feuille";
   f.innerHTML = `<div role="dialog" aria-modal="true"><h2>${echap(titre)}</h2>
-    ${etat.joueurs.map((j) => `<button class="bouton discret" data-j="${j.id}">${echap(j.personnage ? `${j.personnage} (${j.nom})` : j.nom)}</button>`).join("")}
+    ${etat.joueurs.map((j) => `<button class="bouton discret" data-j="${j.id}">${echap(j.personnage ? `${j.personnage} (${j.nom})` : j.nom)}<small> · ${nomGroupe(j.groupe)}</small></button>`).join("")}
     <button class="bouton discret" id="annuler">Annuler</button></div>`;
   document.body.appendChild(f);
   f.addEventListener("click", (e) => { if (e.target === f) f.remove(); });
@@ -1888,12 +2005,13 @@ function rendrePanneauMJ(v) {
     ${variantes.length > 1 && c.scenario ? `<div class="ligne"><label for="dos-scen">Dos des cartes de ${echap(c.scenario)}</label>
       <select id="dos-scen">${variantes.map((d) => `<option ${d === (etat.reglages["dos:" + c.scenario] || "A") ? "selected" : ""}>${d}</option>`).join("")}</select></div>` : ""}
     <div class="ligne">
-      <select id="don-joueur" aria-label="Joueur"><option value="">Donner à…</option>${etat.joueurs.map((j) => `<option value="${j.id}">${echap(j.personnage || j.nom)}</option>`).join("")}</select>
+      <select id="don-joueur" aria-label="Joueur"><option value="">Donner à…</option>${etat.joueurs.map((j) => `<option value="${j.id}">${echap(j.personnage || j.nom)} (${nomGroupe(j.groupe)})</option>`).join("")}</select>
       <button class="bouton" id="donner">Donner</button>
     </div>
     <div class="detenteurs">${detenteurs.length ? `Dans la main de : ${detenteurs.map((j) =>
       `${echap(j.personnage || j.nom)} ×${etat.mains.get(j.id).get(c.id)} <button class="lien" data-retirer="${j.id}">retirer</button>`).join(" · ")}` : "Aucun joueur ne l'a."}</div>
     ${c.acces === "aide" ? `<p class="detenteurs">Aide de jeu : tous les joueurs la voient déjà.</p>` : ""}
+    ${avecPaquets() ? `<p class="detenteurs paquets">Paquet présentiel : ${c.paquet_presentiel ? `${c.paquet_presentiel} exemplaire${c.paquet_presentiel > 1 ? "s" : ""}, ${distribues(c)} distribué${distribues(c) > 1 ? "s" : ""}${c.paquet_detail ? ` (${echap(c.paquet_detail)})` : ""}` : "absente"}. Paquet Foundry : ${c.paquet_foundry ? "oui" : "absente"}.</p>` : ""}
     <div class="ligne"><input id="lien-puce" value="${lien}" readonly aria-label="Lien à écrire sur la puce" style="flex:1;min-width:0">
       <button class="bouton discret" id="copier">Copier</button>
       ${"NDEFReader" in window ? `<button class="bouton discret" id="ecrire-puce">Écrire sur une puce</button>` : ""}</div>`;
@@ -1912,6 +2030,10 @@ function rendrePanneauMJ(v) {
   $("#donner", p).addEventListener("click", async () => {
     const id = $("#don-joueur", p).value;
     if (!id) return toast("Choisis d'abord un joueur.");
+    const jj = etat.joueurs.find((x) => x.id === id);
+    // présentiel : prévenir si tous les exemplaires imprimés sont déjà dans des mains
+    if (jj.groupe !== "foundry" && c.paquet_presentiel && distribues(c) >= c.paquet_presentiel
+      && !(await confirmer(`Donner « ${c.nom} » quand même ?`, `Les ${c.paquet_presentiel} exemplaire${c.paquet_presentiel > 1 ? "s" : ""} du paquet présentiel sont déjà dans la main des joueurs.`, "Donner quand même"))) return;
     try {
       const q = await donnees.donner(id, c.id, 1);
       etat.mains.get(id).set(c.id, q);
@@ -1942,11 +2064,12 @@ function rendreJoueurs(zone) {
     zone.innerHTML = `<p class="vide"><strong>Aucun joueur</strong>Crée leurs comptes dans Supabase (voir Réglages), puis recharge la page.</p>`;
     return;
   }
-  zone.innerHTML = `<div class="liste-joueurs">${etat.joueurs.map((j) => {
+  zone.innerHTML = `<p class="aide-groupes">Choisis le groupe de chaque joueur. <strong>Présentiel</strong> : il reçoit ses cartes en scannant les cartes physiques (puces NFC) ou par un don de ta part, et peut les rendre et s'équiper ici. <strong>Foundry</strong> : ses cartes viennent de son personnage dans Foundry VTT ; il ne scanne pas, ne rend pas et ne s'équipe pas sur le site.${avecPaquets() ? " Chaque groupe a son paquet de pioche (trouvailles, incidents, rencontres…) : « Piocher » tire une carte au hasard dans le sien." : ""}</p>
+  <div class="liste-joueurs">${etat.joueurs.map((j) => {
     const main = etat.mains.get(j.id) || new Map();
     const cartes = [...main.keys()].map((id) => etat.cartes.get(id)).filter(Boolean).sort((a, b) => a.ordre - b.ordre);
     return `<section class="joueur" data-joueur="${j.id}">
-      <div class="tete"><strong>${echap(j.personnage || j.nom)}</strong><span>compte « ${echap(j.nom)} », ${cartes.length} carte${cartes.length > 1 ? "s" : ""}</span></div>
+      <div class="tete"><strong>${echap(j.personnage || j.nom)}</strong><span>compte « ${echap(j.nom)} », groupe ${nomGroupe(j.groupe)}, ${cartes.length} carte${cartes.length > 1 ? "s" : ""}</span></div>
       <div class="reglages">
         <input data-champ="personnage" value="${echap(j.personnage || "")}" placeholder="Nom du personnage" aria-label="Nom du personnage">
         <select data-champ="groupe" aria-label="Groupe">
@@ -1954,6 +2077,7 @@ function rendreJoueurs(zone) {
           <option value="foundry" ${j.groupe === "foundry" ? "selected" : ""}>Foundry</option>
         </select>
         <button class="bouton discret" data-voir>${cartes.length ? "Voir sa main" : "Main vide"}</button>
+        ${avecPaquets() ? `<button class="bouton discret" data-piocher>Piocher</button>` : ""}
         ${cartes.length ? boutonSelection(j.id) : ""}
       </div>
       <div class="grille" data-main ${etat.mainOuverte === j.id ? "" : "hidden"}>${cartes.map((c) => vignette(c, { qte: main.get(c.id) })).join("")}</div>
@@ -1963,9 +2087,10 @@ function rendreJoueurs(zone) {
     const j = etat.joueurs.find((x) => x.id === s.dataset.joueur);
     s.querySelectorAll("[data-champ]").forEach((el) => el.addEventListener("change", async () => {
       const champs = { [el.dataset.champ]: el.value.trim() || null };
-      try { await donnees.majProfil(j.id, champs); Object.assign(j, champs); toast("Enregistré."); }
+      try { await donnees.majProfil(j.id, champs); Object.assign(j, champs); toast(el.dataset.champ === "groupe" ? `${j.personnage || j.nom} joue maintenant en ${nomGroupe(j.groupe)}.` : "Enregistré."); rendreContenu(); }
       catch { toast("La modification n'a pas été enregistrée."); }
     }));
+    $("[data-piocher]", s)?.addEventListener("click", () => piocher(j));
     $("[data-voir]", s).addEventListener("click", () => { const g = $("[data-main]", s); g.hidden = !g.hidden; etat.mainOuverte = g.hidden ? null : j.id; });
     brancherVignettes(s);
     brancherBoutonsSelection(s);
