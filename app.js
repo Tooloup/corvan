@@ -1121,7 +1121,7 @@ function rendrePoupee(zone) {
       <button class="bouton-selection" id="vers-inventaire">${icone("i-sac")}Mon inventaire</button></div>
     <p class="poupee-aide">${peutEquiper() ? "Touche une case pour y porter une carte de ta main." : etat.profil?.groupe === "foundry" ? "Ton équipement suit ton personnage dans Foundry." : ""}</p>
     <div class="poupee-cadre"><div class="poupee" aria-label="Équipement de ${echap(nom)}">
-      <img class="poupee-illustration" src="img/equipement.webp" alt="" width="370" height="555" draggable="false">
+      <div class="poupee-illustration" aria-hidden="true"></div>
       ${CASES.map((k) => {
         const cs = portesCase(k);
         return `<button class="case-equip${cs.length ? " pleine" : ""}${k.rond ? " ronde" : ""}${k.sangle ? " petite" : ""}" data-case="${k.cle}" style="left:${k.x}px;top:${k.y}px;width:${k.w}px;height:${k.h}px"
