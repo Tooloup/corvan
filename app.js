@@ -1195,13 +1195,13 @@ function rendreMoment(zone) {
 // ---------------------------------------------------------------------
 let vueOuverte = null;
 
-async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depuis = "" } = {}) {
+async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depuis = "", retour = null } = {}) {
   const carte = etat.cartes.get(id);
   if (!carte) return;
   // en glissant d'une carte à l'autre, l'ancienne vue reste affichée jusqu'à ce que la nouvelle soit prête
   const ancienne = depuis ? detacherVue() : (fermerCarte(true), null);
   const index = liste ? liste.indexOf(id) : -1;
-  const v = { carte, versionMJ: false, page: 0, faces: facesDe(carte), liste: index >= 0 && liste.length > 1 ? liste : null, index };
+  const v = { carte, versionMJ: false, page: 0, faces: facesDe(carte), liste: index >= 0 && liste.length > 1 ? liste : null, index, retour };
   vueOuverte = v;
   const voile = document.createElement("div");
   voile.className = "voile";
@@ -1244,6 +1244,7 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
         ${carte.details?.["Sous-titre"] ? `<p class="sous-titre">${echap(carte.details["Sous-titre"])}</p>` : ""}
         <p class="meta">${echap([carte.sous_onglet?.replace(/^Règles · /, "Règles : "), carte.scenario].filter(Boolean).join(", "))}</p>
         ${carte.emplacement || carte.poids ? `<p class="emplacement">${echap([carte.emplacement && `Se porte : ${carte.emplacement}`, carte.poids && `Poids : ${/^\d+$/.test(carte.poids) ? `${carte.poids} emplacements` : carte.poids}`].filter(Boolean).join(" · "))}</p>` : ""}
+        ${puceTraits(carte)}
         <div class="pages"></div>
       </div>
       <div class="actions-carte attente"></div>
@@ -1271,6 +1272,11 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
     ancienne?.remove();
   } else requestAnimationFrame(() => voile.classList.add("ouvert"));
   brancherEventail(v);
+  voile.querySelectorAll("[data-trait]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const ids = traitsDe(carte).map((t) => t.id);
+    ouvrirCarte(b.dataset.trait, { mode: "doux", liste: ids, depuis: "droite", retour: { id: carte.id, liste: v.liste, nom: carte.nom } });
+  }));
   // tout ce qui bouge derrière le voile est mis en pause : le téléphone ne calcule que la carte
   document.body.classList.add("carte-ouverte");
   document.querySelectorAll(".roue-trace").forEach((svg) => svg.pauseAnimations?.());
@@ -1351,6 +1357,29 @@ function toucheVue(e) {
 // ---------------------------------------------------------------------
 //  Fiche d'une carte : toutes les colonnes de l'Excel (caractéristiques, prix, effets…)
 // ---------------------------------------------------------------------
+// Traits des armes : chaque trait cité dans la colonne « Traits » renvoie à sa carte (rayon « Caractéristiques des armes »)
+const ALIAS_TRAITS = { "enchaine": "a chaine", "a chaines": "a chaine" };
+function traitsDe(carte) {
+  const texte = plat(carte?.details?.Traits);
+  if (!texte) return [];
+  if (!etat.indexTraits || etat.indexTraits.taille !== etat.cartes.size) {
+    const m = new Map();
+    for (const c of etat.cartes.values()) if (c.sous_onglet === "Caractéristiques des armes") m.set(plat(c.nom), c.id);
+    for (const [a, cible] of Object.entries(ALIAS_TRAITS)) if (m.has(cible)) m.set(a, m.get(cible));
+    etat.indexTraits = { m, taille: etat.cartes.size };
+  }
+  const trouves = [];
+  for (const [nom, id] of etat.indexTraits.m) {
+    const re = new RegExp(`(^|[^a-z])${nom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z]|$)`);
+    if (re.test(texte) && !trouves.includes(id)) trouves.push(id);
+  }
+  return trouves.map((id) => etat.cartes.get(id)).sort((a, b) => texte.indexOf(plat(a.nom)) - texte.indexOf(plat(b.nom)));
+}
+const puceTraits = (carte) => {
+  const ts = traitsDe(carte);
+  return ts.length ? `<div class="traits-carte"><span>Traits</span>${ts.map((t) => `<button class="puce-trait" data-trait="${t.id}">${echap(t.nom)}</button>`).join("")}</div>` : "";
+};
+
 const ATTRIBUTS = ["Force", "Agilité", "Esprit", "Empathie"];
 const HORS_FICHE = new Set(["Sous-titre", "Source", ...ATTRIBUTS]);
 function ficheCarte(carte) {
@@ -1363,7 +1392,7 @@ function ficheCarte(carte) {
   return `<details class="fiche-carte">
     <summary>Détails de la carte</summary>
     ${attributs.length ? `<div class="attributs">${attributs.map((a) => `<div><span>${a}</span><strong>${echap(d[a])}</strong></div>`).join("")}</div>` : ""}
-    <dl>${lignes.map(([k, v]) => `<div class="${texteLong(k, v) ? "long" : ""}"><dt>${echap(k)}</dt><dd>${echap(v).replace(/ · /g, "<br>")}</dd></div>`).join("")}</dl>
+    <dl>${lignes.map(([k, v]) => `<div class="${texteLong(k, v) ? "long" : ""}"><dt>${echap(k)}</dt><dd>${echap(v).replace(/ · /g, "<br>")}${k === "Traits" && traitsDe(carte).length ? `<span class="liens-traits">${traitsDe(carte).map((t) => `<button class="puce-trait" data-trait="${t.id}">${echap(t.nom)}</button>`).join("")}</span>` : ""}</dd></div>`).join("")}</dl>
     ${note ? `<div class="note-mj"><strong>Texte MJ</strong><p>${echap(note)}</p></div>` : ""}
     ${d.Source ? `<p class="source">Source : ${echap(d.Source)}</p>` : ""}
   </details>`;
@@ -1388,7 +1417,7 @@ function carteVoisine(v, sens) {
     return;
   }
   const id = v.liste[i];
-  ouvrirCarte(id, { mode: estNouvelle(etat.cartes.get(id)) ? "drame" : "doux", liste: v.liste, depuis: sens > 0 ? "droite" : "gauche" });
+  ouvrirCarte(id, { mode: estNouvelle(etat.cartes.get(id)) ? "drame" : "doux", liste: v.liste, depuis: sens > 0 ? "droite" : "gauche", retour: v.retour });
 }
 
 // les cartes voisines, en éventail de part et d'autre de la carte ouverte
@@ -1457,6 +1486,10 @@ async function afficherPage(v, n, anime = true) {
     ? `<button class="bouton discret" id="tourner">${fs.length === 2 ? (v.page === 0 ? "Voir le verso" : "Voir le recto") : `${libellePage(fs[(v.page + 1) % fs.length])}`}</button>`
     : "";
   $("#tourner", actions)?.addEventListener("click", () => pageSuivante(v, 1));
+  if (v.retour) {
+    actions.insertAdjacentHTML("afterbegin", `<button class="bouton discret" id="retour-carte">← ${echap(v.retour.nom)}</button>`);
+    $("#retour-carte", actions).addEventListener("click", () => ouvrirCarte(v.retour.id, { mode: "doux", liste: v.retour.liste, depuis: "gauche" }));
+  }
   if (peutRendre() && etat.main.has(v.carte.id)) {
     actions.insertAdjacentHTML("beforeend", `<button class="bouton discret rendre" id="rendre-une">Rendre au MJ</button>`);
     $("#rendre-une", actions).addEventListener("click", () => confirmerRendre([v.carte.id], () => fermerCarte()));
