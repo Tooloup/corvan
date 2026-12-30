@@ -907,7 +907,10 @@ function rendreContenu() {
 //  Carrefour : la roue des médaillons
 // ---------------------------------------------------------------------
 // cartes données par le MJ que le joueur n'a pas encore révélées
-const cadeauxMJ = () => (estMJ() ? [] : [...etat.main].filter(([id, m]) => m.source === "mj" && !etat.vues.has(id) && etat.cartes.has(id)).map(([id]) => id));
+const cadeauxMJ = () => (estMJ() ? [] : [...etat.main]
+  .filter(([id, m]) => m.source === "mj" && !etat.vues.has(id) && etat.cartes.has(id))
+  .sort(([, a], [, b]) => (a.recu_le || "").localeCompare(b.recu_le || ""))
+  .map(([id]) => id));
 
 function cartesDestination(d, base) {
   const c = d.cible;
@@ -1003,7 +1006,7 @@ function rendreHub(zone) {
     legende.querySelector("span").textContent = "Touche le sceau pour la découvrir";
     legende.querySelector("b").textContent = "";
   }
-  $("#centre-cadeau", zone)?.addEventListener("click", () => demanderGyroscope() || ouvrirCarte(cadeaux[0], { mode: "drame", annonce: "Le MJ te confie une carte", liste: cadeaux }));
+  $("#centre-cadeau", zone)?.addEventListener("click", () => demanderGyroscope() || ouvrirReception(cadeaux));
   meds.forEach((m, i) => {
     m.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") choisir(i); });
     m.addEventListener("focus", () => choisir(i));
@@ -1208,16 +1211,51 @@ function rendreMoment(zone) {
 let vueOuverte = null;
 
 const GRAND_ECRAN = "(min-width: 1100px) and (min-height: 600px)";
-async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depuis = "", pile = [] } = {}) {
+// Les cartes confiées par le MJ : la plus ancienne flotte devant, les suivantes attendent en main, derrière.
+function ouvrirReception(ids) {
+  if (!ids.length) return;
+  ouvrirCarte(ids[0], { mode: "drame", annonce: annonceReception(ids, 0), reception: { ids, i: 0 } });
+}
+const annonceReception = (ids, i) => (ids.length > 1 ? `Le MJ te confie une carte · ${i + 1} sur ${ids.length}` : "Le MJ te confie une carte");
+function receptionSuivante(v) {
+  const r = v.reception;
+  if (!r) return;
+  if (!v.revele) return reveler(v);
+  const i = r.i + 1;
+  if (i >= r.ids.length) { fermerCarte(); etat.surHub = true; rendre(); return; }
+  ouvrirCarte(r.ids[i], { mode: "drame", annonce: annonceReception(r.ids, i), reception: { ids: r.ids, i }, depuis: "bas" });
+}
+function mainReception(v) {
+  const r = v.reception;
+  const reste = r.ids.slice(r.i + 1);
+  if (!reste.length) return "";
+  // la prochaine au centre, relevée ; les plus récentes s'écartent derrière elle
+  const n = Math.min(reste.length, 7);
+  const pas = n > 1 ? Math.min(13, 60 / (n - 1)) : 0;
+  const cartes = reste.slice(0, n).map((id, k) => {
+    const c = etat.cartes.get(id);
+    const f = facesDe(c)[0];
+    const img = c.dos_commun ? urlImage(c.dos_commun, "t") : f ? urlImage(f.cle, "t") : "";
+    // k = 0 au centre, puis alternativement à droite et à gauche
+    const rang = Math.ceil(k / 2) * (k % 2 ? 1 : -1);
+    return `<span class="en-main${k === 0 ? " prochaine" : ""}" style="--a:${(rang * pas).toFixed(1)}deg;--z:${n - k}">${img ? `<img src="${img}" alt="" draggable="false">` : `<span class="dos-corvan">${sceau("")}</span>`}</span>`;
+  }).reverse().join("");
+  return `<button class="main-cadeaux" aria-label="Découvrir la carte suivante (${reste.length} restante${reste.length > 1 ? "s" : ""})">
+    <span class="main-titre">${reste.length > 1 ? `Encore ${reste.length} cartes t'attendent` : "Encore une carte t'attend"}</span>
+    <span class="main-cartes">${cartes}</span>
+  </button>`;
+}
+
+async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depuis = "", pile = [], reception = null } = {}) {
   const carte = etat.cartes.get(id);
   if (!carte) return;
   // en glissant d'une carte à l'autre, l'ancienne vue reste affichée jusqu'à ce que la nouvelle soit prête
   const ancienne = depuis ? detacherVue() : (fermerCarte(true), null);
   const index = liste ? liste.indexOf(id) : -1;
-  const v = { carte, versionMJ: false, page: 0, faces: facesDe(carte), liste: index >= 0 && liste.length > 1 ? liste : null, index, pile };
+  const v = { carte, versionMJ: false, page: 0, faces: facesDe(carte), liste: index >= 0 && liste.length > 1 ? liste : null, index, pile, reception };
   vueOuverte = v;
   const voile = document.createElement("div");
-  voile.className = "voile";
+  voile.className = reception ? "voile reception" : "voile";
   voile.setAttribute("role", "dialog");
   voile.setAttribute("aria-modal", "true");
   voile.setAttribute("aria-label", carte.nom);
@@ -1315,6 +1353,10 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
     ancienne?.remove();
   } else requestAnimationFrame(() => voile.classList.add("ouvert"));
   brancherEventail(v);
+  if (reception) {
+    voile.insertAdjacentHTML("beforeend", mainReception(v));
+    $(".main-cadeaux", voile)?.addEventListener("click", (e) => { e.stopPropagation(); receptionSuivante(v); });
+  }
   if (v.pile.length) {
     voile.insertAdjacentHTML("beforeend", pileRetour(v));
     $(".pile-retour", voile).addEventListener("click", (e) => { e.stopPropagation(); revenirPile(v); });
@@ -1347,12 +1389,12 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
     voile.querySelector(".fermer").focus({ preventScroll: true });
     await attendre(380);
     carte3d.style.transition = "";
-    if (vueOuverte === v) scene.classList.remove("monte", "arrive-droite", "arrive-gauche");
+    if (vueOuverte === v) scene.classList.remove("monte", "arrive-droite", "arrive-gauche", "arrive-bas");
     return;
   }
   await attendre(380);
   if (vueOuverte !== v) return;
-  scene.classList.remove("monte", "arrive-droite", "arrive-gauche");
+  scene.classList.remove("monte", "arrive-droite", "arrive-gauche", "arrive-bas");
   // la carte flotte, face recto, jusqu'à ce que le joueur la touche
   scene.classList.add("flotte");
   voile.querySelector(".indice").classList.add("visible");
@@ -1594,6 +1636,11 @@ async function afficherPage(v, n, anime = true) {
     : "";
   $("#tourner", actions)?.addEventListener("click", () => pageSuivante(v, 1));
 
+  if (v.reception) {
+    const reste = v.reception.ids.length - v.reception.i - 1;
+    actions.insertAdjacentHTML("afterbegin", `<button class="bouton" id="suivante-cadeau">${reste ? `Carte suivante (${reste})` : "Terminer"}</button>`);
+    $("#suivante-cadeau", actions).addEventListener("click", () => receptionSuivante(v));
+  }
   if (peutRendre() && etat.main.has(v.carte.id)) {
     actions.insertAdjacentHTML("beforeend", `<button class="bouton discret rendre" id="rendre-une">Rendre au MJ</button>`);
     $("#rendre-une", actions).addEventListener("click", () => confirmerRendre([v.carte.id], () => fermerCarte()));
@@ -2042,7 +2089,7 @@ function creerApiDemo() {
       if (!libre) return toast("Le joueur a déjà toutes les cartes de la démonstration.");
       toast("Le MJ donne une carte…", 1500);
       setTimeout(() => {
-        const m = { joueur: "demo-alice", carte_id: libre.id, quantite: 1, source: "mj" };
+        const m = { joueur: "demo-alice", carte_id: libre.id, quantite: 1, source: "mj", recu_le: new Date().toISOString() };
         mainAlice.set(libre.id, m);
         rappel("INSERT", m, null);
       }, 1200);
