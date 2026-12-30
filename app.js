@@ -1271,6 +1271,20 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
   document.body.style.overflow = "hidden";
   // sur ordinateur, la fiche s'affiche ouverte à côté de la carte
   if (matchMedia(GRAND_ECRAN).matches) voile.querySelector(".fiche-carte")?.setAttribute("open", "");
+  // en ouvrant la fiche, la vue défile d'elle-même pour la montrer
+  voile.querySelector(".fiche-carte summary")?.addEventListener("click", (e) => {
+    const fiche = e.currentTarget.parentElement;
+    setTimeout(() => {
+      if (!fiche.open) return;
+      const zone = fiche.closest(".infos-carte, .colonne-vue");
+      const boite = getComputedStyle(zone).overflowY === "auto" ? zone : voile.querySelector(".colonne-vue");
+      const r = fiche.getBoundingClientRect(), z = boite.getBoundingClientRect();
+      const marge = 16;
+      // assez de place : on amène le bas de la fiche à l'écran ; sinon son haut en tête
+      const delta = r.height + marge * 2 > z.height ? r.top - z.top - marge : r.bottom - z.bottom + marge;
+      if (delta > 0) boite.scrollBy({ top: delta, behavior: MOUVEMENT_REDUIT ? "auto" : "smooth" });
+    }, 30);
+  });
   v.voile = voile;
   const ratio = v.faces[0]?.largeur && v.faces[0]?.hauteur ? v.faces[0].largeur / v.faces[0].hauteur : 0.6;
   voile.style.setProperty("--ratio-carte", ratio.toFixed(3));
