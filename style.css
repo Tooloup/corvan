@@ -654,3 +654,75 @@ button.ligne-case:hover { border-color: var(--or); }
 .pile-nom { font-family: var(--titre); font-size: 12px; letter-spacing: 0.03em; text-align: center; line-height: 1.15; padding: 2px 8px; border-radius: 999px; background: rgba(20, 16, 14, 0.85); border: 1px solid var(--tourbe-3); overflow-wrap: anywhere; }
 @media (min-width: 900px) { .pile-cartes { width: 90px; } .pile-nom { font-size: 14px; } .pile-retour { left: 24px; top: 24px; max-width: 160px; } }
 @media (max-width: 899px) { .voile:has(.pile-retour) .scene { margin-top: 48px; } }
+
+/* ---------- Tailles adaptées : téléphone (doigt) et ordinateur (grand écran) ---------- */
+.infos-carte { display: contents; }
+.puce-trait { min-height: 36px; font-size: 14px; padding: 5px 13px; }
+.traits-carte { gap: 8px; }
+
+/* ordinateur : la carte en grand à gauche, sa fiche à droite */
+@media (min-width: 1100px) and (min-height: 600px) {
+  .colonne-vue {
+    display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 30vw, 560px); grid-template-rows: minmax(0, 1fr) auto;
+    align-items: center; column-gap: 40px; height: 100dvh; max-height: none; overflow: hidden; padding: 0 0 0 40px;
+  }
+  .colonne-vue > .scene, .colonne-vue > .scene:has(.eventail) { grid-column: 1; grid-row: 1; justify-self: center; width: min(calc(82dvh * var(--ratio-carte)), 44vw, 780px); }
+  .colonne-vue > .indice { grid-column: 1; grid-row: 2; margin: 0 0 4dvh; font-size: 17px; }
+  .infos-carte {
+    display: flex; flex-direction: column; align-items: stretch; grid-column: 2; grid-row: 1 / -1; align-self: stretch;
+    position: relative; z-index: 3; overflow-y: auto; scrollbar-width: thin;
+    padding: max(90px, 12dvh) 40px 40px 36px; background: linear-gradient(90deg, rgba(14, 10, 9, 0.55), rgba(14, 10, 9, 0.94) 22%); border-left: 1px solid rgba(74, 62, 52, 0.6);
+  }
+  .infos-carte > * { width: 100%; }
+  .legende { margin-top: 0; text-align: left; }
+  .legende h2 { font-size: clamp(30px, 2.2vw, 42px); line-height: 1.1; }
+  .legende .meta, .legende .sous-titre { font-size: 20px; margin-top: 6px; }
+  .legende .annonce { font-size: 16px; }
+  .legende .emplacement { font-size: 16px; margin-top: 12px; }
+  .traits-carte { justify-content: flex-start; margin-top: 16px; gap: 10px; }
+  .traits-carte > span { font-size: 14px; width: 100%; }
+  .puce-trait { font-size: 17px; min-height: 42px; padding: 6px 18px; }
+  .pages { justify-content: flex-start; margin-top: 18px; }
+  .pages button { width: 13px; height: 13px; }
+  .actions-carte { justify-content: flex-start; margin-top: 20px; gap: 12px; }
+  .actions-carte .bouton { font-size: 17px; padding: 11px 20px; }
+  .fiche-carte, .panneau-mj { width: 100%; margin: 24px 0 0; }
+  .fiche-carte summary { font-size: 17px; padding: 14px 18px; }
+  .fiche-carte dl, .fiche-carte .attributs { padding-left: 18px; padding-right: 18px; }
+  .fiche-carte dt { font-size: 14px; }
+  .fiche-carte dd, .fiche-carte .note-mj p { font-size: 18px; }
+  .fiche-carte .attributs strong { font-size: 26px; }
+  .fiche-carte .attributs span { font-size: 13px; }
+  .fiche-carte .source { font-size: 15px; padding: 0 18px 14px; }
+  .panneau-mj { font-size: 17px; }
+  .fermer { width: 52px; height: 52px; top: 20px; right: 20px; }
+  .fermer svg { width: 22px; height: 22px; }
+  .voile:has(.pile-retour) .scene { margin-top: 0; }
+  .pile-cartes { width: 110px; }
+  .pile-nom { font-size: 15px; }
+  .pile-retour { max-width: 190px; }
+}
+
+/* ordinateur : listes, navigation et grille plus grandes */
+@media (min-width: 1400px) {
+  .grille { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 28px 24px; }
+  .vignette .nom { font-size: 17px; }
+  .groupe-titre { font-size: 17px; }
+  .entete h1 { font-size: 22px; }
+  .entete .qui { font-size: 17px; }
+  .recherche input, .outils-ligne input { font-size: 18px; }
+  .bouton-filtres { font-size: 16px; }
+  .nav button { font-size: 15px; }
+  .nav button svg { width: 27px; height: 27px; }
+  .app:has(.rayon) { padding-left: calc(96px + 310px); }
+  .rayon { width: 310px; }
+  .rayon-titre { font-size: 14px; }
+  .rayonnage summary, .rayon-moment { font-size: 17px; }
+  .rayon-item, .rayonnage .rayon-sous summary { font-size: 17px; }
+  .rayonnage .n { font-size: 15px; }
+  .feuille { font-size: 17px; }
+}
+@media (min-width: 1900px) {
+  .grille { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  .vignette .nom { font-size: 18px; }
+}

@@ -1195,6 +1195,7 @@ function rendreMoment(zone) {
 // ---------------------------------------------------------------------
 let vueOuverte = null;
 
+const GRAND_ECRAN = "(min-width: 1100px) and (min-height: 600px)";
 async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depuis = "", pile = [] } = {}) {
   const carte = etat.cartes.get(id);
   if (!carte) return;
@@ -1238,6 +1239,7 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
         </div>
       </div>
       <p class="indice">${annonce ? `<span>${echap(annonce)}</span>` : ""}Touche la carte pour la révéler</p>
+      <div class="infos-carte">
       <div class="legende">
         ${annonce ? `<p class="annonce">${echap(annonce)}</p>` : ""}
         <h2>${echap(carte.nom)}</h2>
@@ -1250,9 +1252,12 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
       <div class="actions-carte attente"></div>
       ${ficheCarte(carte)}
       ${estMJ() ? `<div class="panneau-mj"></div>` : ""}
+      </div>
     </div>`;
   document.body.appendChild(voile);
   document.body.style.overflow = "hidden";
+  // sur ordinateur, la fiche s'affiche ouverte à côté de la carte
+  if (matchMedia(GRAND_ECRAN).matches) voile.querySelector(".fiche-carte")?.setAttribute("open", "");
   v.voile = voile;
   const ratio = v.faces[0]?.largeur && v.faces[0]?.hauteur ? v.faces[0].largeur / v.faces[0].hauteur : 0.6;
   voile.style.setProperty("--ratio-carte", ratio.toFixed(3));
