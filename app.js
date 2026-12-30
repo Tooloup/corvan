@@ -126,7 +126,7 @@ addEventListener("popstate", () => {
   const feuille = [...document.querySelectorAll(".feuille")].pop();
   if (feuille) { feuille.remove(); return remettre(); }
   if ($(".tiroir")) { fermerTiroir(); return remettre(); }
-  if (vueOuverte) { fermerCarte(); return remettre(); }
+  if (vueOuverte) { if (!revenirPile(vueOuverte)) fermerCarte(); return remettre(); }
   if (etat.selection) { arreterSelection(); return remettre(); }
   if (!etat.surHub) { etat.surHub = true; etat.poupee = false; etat.moment = null; rendre(); scrollTo({ top: 0 }); return remettre(); }
   if (!confirmerSortie()) { sortieVoulue = true; return history.back(); }
@@ -1195,13 +1195,13 @@ function rendreMoment(zone) {
 // ---------------------------------------------------------------------
 let vueOuverte = null;
 
-async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depuis = "", retour = null } = {}) {
+async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depuis = "", pile = [] } = {}) {
   const carte = etat.cartes.get(id);
   if (!carte) return;
   // en glissant d'une carte à l'autre, l'ancienne vue reste affichée jusqu'à ce que la nouvelle soit prête
   const ancienne = depuis ? detacherVue() : (fermerCarte(true), null);
   const index = liste ? liste.indexOf(id) : -1;
-  const v = { carte, versionMJ: false, page: 0, faces: facesDe(carte), liste: index >= 0 && liste.length > 1 ? liste : null, index, retour };
+  const v = { carte, versionMJ: false, page: 0, faces: facesDe(carte), liste: index >= 0 && liste.length > 1 ? liste : null, index, pile };
   vueOuverte = v;
   const voile = document.createElement("div");
   voile.className = "voile";
@@ -1272,10 +1272,15 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
     ancienne?.remove();
   } else requestAnimationFrame(() => voile.classList.add("ouvert"));
   brancherEventail(v);
+  if (v.pile.length) {
+    voile.insertAdjacentHTML("beforeend", pileRetour(v));
+    $(".pile-retour", voile).addEventListener("click", (e) => { e.stopPropagation(); revenirPile(v); });
+  }
   voile.querySelectorAll("[data-trait]").forEach((b) => b.addEventListener("click", (e) => {
     e.stopPropagation();
     const ids = [...traitsDe(carte), ...renvoisDe(carte)].map((t) => t.id);
-    ouvrirCarte(b.dataset.trait, { mode: "doux", liste: ids, depuis: "droite", retour: { id: carte.id, liste: v.liste, nom: carte.nom } });
+    // la carte d'origine rejoint la pile, en arrière-plan, pour y revenir d'un geste
+    ouvrirCarte(b.dataset.trait, { mode: "doux", liste: ids, depuis: "droite", pile: [...v.pile, { id: carte.id, liste: v.liste, nom: carte.nom }] });
   }));
   // tout ce qui bouge derrière le voile est mis en pause : le téléphone ne calcule que la carte
   document.body.classList.add("carte-ouverte");
@@ -1350,6 +1355,7 @@ function toucheVue(e) {
   if (!vueOuverte) return;
   if (e.key === "Escape") fermerCarte();
   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toucher(vueOuverte); }
+  if (e.key === "Backspace" && revenirPile(vueOuverte)) { e.preventDefault(); return; }
   if (e.key === "ArrowRight") vueOuverte.liste ? carteVoisine(vueOuverte, 1) : pageSuivante(vueOuverte, 1);
   if (e.key === "ArrowLeft") vueOuverte.liste ? carteVoisine(vueOuverte, -1) : pageSuivante(vueOuverte, -1);
 }
@@ -1434,6 +1440,23 @@ function ficheCarte(carte) {
   </details>`;
 }
 
+// Pile des cartes d'origine : visible en arrière-plan, en haut à gauche ; la toucher ramène à la précédente
+function pileRetour(v) {
+  const p = v.pile, der = p[p.length - 1];
+  const cartes = p.slice(-3).map((x, i, l) => {
+    const c = etat.cartes.get(x.id), cle = c && vignetteDe(c);
+    return `<span class="pile-carte" style="--r:${(l.length - 1 - i) * -10 - 4}deg;--d:${(l.length - 1 - i) * -9}px">${cle ? `<img src="${urlImage(cle, "t")}" alt="">` : ""}</span>`;
+  }).join("");
+  return `<button class="pile-retour" aria-label="Revenir à ${echap(der.nom)}${p.length > 1 ? ` (${p.length} cartes en arrière)` : ""}">
+    <span class="pile-cartes">${cartes}</span><span class="pile-nom">← ${echap(der.nom)}</span></button>`;
+}
+function revenirPile(v) {
+  if (!v?.pile?.length) return false;
+  const der = v.pile[v.pile.length - 1];
+  ouvrirCarte(der.id, { mode: "doux", liste: der.liste, depuis: "gauche", pile: v.pile.slice(0, -1) });
+  return true;
+}
+
 // retire la vue ouverte sans effacer son voile (il est remplacé par la carte suivante)
 function detacherVue() {
   const v = vueOuverte;
@@ -1453,7 +1476,7 @@ function carteVoisine(v, sens) {
     return;
   }
   const id = v.liste[i];
-  ouvrirCarte(id, { mode: estNouvelle(etat.cartes.get(id)) ? "drame" : "doux", liste: v.liste, depuis: sens > 0 ? "droite" : "gauche", retour: v.retour });
+  ouvrirCarte(id, { mode: estNouvelle(etat.cartes.get(id)) ? "drame" : "doux", liste: v.liste, depuis: sens > 0 ? "droite" : "gauche", pile: v.pile });
 }
 
 // les cartes voisines, en éventail de part et d'autre de la carte ouverte
@@ -1522,10 +1545,7 @@ async function afficherPage(v, n, anime = true) {
     ? `<button class="bouton discret" id="tourner">${fs.length === 2 ? (v.page === 0 ? "Voir le verso" : "Voir le recto") : `${libellePage(fs[(v.page + 1) % fs.length])}`}</button>`
     : "";
   $("#tourner", actions)?.addEventListener("click", () => pageSuivante(v, 1));
-  if (v.retour) {
-    actions.insertAdjacentHTML("afterbegin", `<button class="bouton discret" id="retour-carte">← ${echap(v.retour.nom)}</button>`);
-    $("#retour-carte", actions).addEventListener("click", () => ouvrirCarte(v.retour.id, { mode: "doux", liste: v.retour.liste, depuis: "gauche" }));
-  }
+
   if (peutRendre() && etat.main.has(v.carte.id)) {
     actions.insertAdjacentHTML("beforeend", `<button class="bouton discret rendre" id="rendre-une">Rendre au MJ</button>`);
     $("#rendre-une", actions).addEventListener("click", () => confirmerRendre([v.carte.id], () => fermerCarte()));

@@ -642,3 +642,15 @@ button.ligne-case:hover { border-color: var(--or); }
 .puce-trait:hover, .puce-trait:focus-visible { background: rgba(176, 141, 53, 0.3); }
 .liens-traits { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .traits-carte.renvois .puce-trait { border-color: var(--cendre); background: rgba(143, 134, 119, 0.12); }
+
+/* ---------- Pile des cartes d'origine (revenir en arrière) ---------- */
+.pile-retour { position: absolute; z-index: 6; left: calc(14px + env(safe-area-inset-left)); top: calc(10px + env(safe-area-inset-top)); display: flex; flex-direction: column; align-items: center; gap: 6px; background: none; border: 0; padding: 4px; color: var(--parchemin); cursor: pointer; max-width: 120px; }
+.pile-cartes { position: relative; width: 58px; aspect-ratio: var(--ratio-carte); }
+.pile-carte { position: absolute; inset: 0; transform: translate(var(--d), calc(var(--d) * 0.4)) rotate(var(--r)); transform-origin: 50% 100%; filter: brightness(0.6); transition: transform 0.2s, filter 0.2s; }
+.pile-carte:last-child { filter: brightness(0.9); }
+.pile-carte img { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.7)); }
+.pile-retour:hover .pile-carte:last-child, .pile-retour:focus-visible .pile-carte:last-child { transform: translateY(-4px) rotate(-3deg); }
+.pile-retour:focus-visible { outline: 2px solid var(--or); outline-offset: 2px; border-radius: 8px; }
+.pile-nom { font-family: var(--titre); font-size: 12px; letter-spacing: 0.03em; text-align: center; line-height: 1.15; padding: 2px 8px; border-radius: 999px; background: rgba(20, 16, 14, 0.85); border: 1px solid var(--tourbe-3); overflow-wrap: anywhere; }
+@media (min-width: 900px) { .pile-cartes { width: 90px; } .pile-nom { font-size: 14px; } .pile-retour { left: 24px; top: 24px; max-width: 160px; } }
+@media (max-width: 899px) { .voile:has(.pile-retour) .scene { margin-top: 48px; } }
