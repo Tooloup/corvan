@@ -133,7 +133,7 @@ main { padding: 6px 16px 24px; }
   display: grid; gap: 14px 12px;
   grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
 }
-.vignette { background: none; border: 0; padding: 0; text-align: left; color: inherit; display: grid; gap: 6px; content-visibility: auto; contain-intrinsic-size: 104px 200px; }
+.vignette { background: none; border: 0; padding: 0 0 3px; text-align: left; color: inherit; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 6px; content-visibility: auto; contain-intrinsic-size: auto 240px; }
 .vignette .cadre {
   position: relative; aspect-ratio: 0.6; display: grid; place-items: center;
 }
