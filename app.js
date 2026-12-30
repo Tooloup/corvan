@@ -1025,24 +1025,25 @@ function rendreHub(zone) {
 //  Équipement porté (poupée) : cases autour d'une silhouette
 // ---------------------------------------------------------------------
 const ICONES_CASE = {"tete": "<path d=\"M5 16 C5 8 9 4 13 4 C17 4 21 8 21 16 L21 20 L5 20 Z\"/><path d=\"M13 4 L13 20\"/><path d=\"M8 13 L18 13\"/>", "cape": "<path d=\"M9 4 L17 4 L22 22 L4 22 Z\"/><path d=\"M9 4 C11 7 15 7 17 4\"/><path d=\"M13 7 L13 22\"/>", "tenue": "<path d=\"M9 4 L17 4 L22 9 L19 12 L19 22 L7 22 L7 12 L4 9 Z\"/><path d=\"M10 4 C11 7 15 7 16 4\"/>", "gants": "<path d=\"M8 22 L8 11 L9 6 L11 6 L11 11 L12 4 L14 4 L14 11 L15 5 L17 5 L17 12 L19 9 L21 10 L18 22 Z\"/>", "armure": "<path d=\"M6 5 L20 5 L22 12 L19 22 L7 22 L4 12 Z\"/><path d=\"M13 5 L13 22\"/><path d=\"M6 12 L20 12\"/>", "amulette": "<path d=\"M6 3 C6 12 20 12 20 3\"/><path d=\"M13 11 L13 14\"/><path d=\"M13 14 L17 19 L13 24 L9 19 Z\"/>", "ceinture": "<path d=\"M2 10 L24 10 L24 16 L2 16 Z\"/><path d=\"M10 8 L16 8 L16 18 L10 18 Z\"/><path d=\"M13 13 L16 13\"/>", "bague": "<circle cx=\"13\" cy=\"16\" r=\"6\"/><path d=\"M10 9 L13 5 L16 9 Z\"/>", "bottes": "<path d=\"M8 3 L14 3 L14 16 L21 18 L22 22 L8 22 Z\"/><path d=\"M8 7 L14 7\"/>", "bouclier": "<path d=\"M13 3 L21 6 C21 15 18 20 13 23 C8 20 5 15 5 6 Z\"/><path d=\"M13 3 L13 23\"/>", "arme": "<path d=\"M19 3 L22 3 L22 6 L11 17 L9 15 Z\"/><path d=\"M7 13 L13 19\"/><path d=\"M8 18 L4 22\"/>","sangle":"<path d=\"M3 4 L23 22\"/><path d=\"M7 4 L25 20\" opacity=\"0.5\"/><path d=\"M9 12 L17 12 L17 21 C17 23 9 23 9 21 Z\"/><path d=\"M9 15 L17 15\"/>"};
+// positions des cases dans l'illustration (img/equipement.webp, 370 × 555 à l'échelle 1)
 const CASES = [
-  { cle: "tete", libelle: "Tête", x: 10, y: 16, w: 64, h: 84, icone: "tete", indice: "casque ou couronne" },
-  { cle: "cape", libelle: "Cape", x: 10, y: 129, w: 64, h: 84, icone: "cape", indice: "ou fourrure" },
-  { cle: "tenue", libelle: "Tenue", x: 10, y: 242, w: 64, h: 84, icone: "tenue", indice: "haillons, tunique…" },
-  { cle: "gants", libelle: "Gants", x: 10, y: 355, w: 64, h: 84, icone: "gants", indice: "une paire" },
-  { cle: "armure", libelle: "Armure", x: 296, y: 16, w: 64, h: 84, icone: "armure", indice: "armure de corps" },
-  { cle: "amulette", libelle: "Amulettes", x: 296, y: 129, w: 64, h: 84, icone: "amulette", indice: "sans limite", multiple: true },
-  { cle: "ceinture", libelle: "Ceinture", x: 296, y: 242, w: 64, h: 84, icone: "ceinture", indice: "ou boucle" },
-  { cle: "bague", libelle: "Bagues", x: 296, y: 355, w: 64, h: 84, icone: "bague", indice: "sans limite", multiple: true },
-  { cle: "main_d", libelle: "Main droite", x: 18, y: 486, w: 84, h: 108, icone: "arme", indice: "arme" },
-  { cle: "bottes", libelle: "Bottes", x: 153, y: 494, w: 64, h: 84, icone: "bottes", indice: "une paire" },
-  { cle: "main_g", libelle: "Main gauche", x: 268, y: 486, w: 84, h: 108, icone: "bouclier", indice: "bouclier ou arme à une main" },
+  { cle: "tete", libelle: "Tête", x: 26.1, y: 32.6, w: 63.0, h: 69.9, icone: "tete", indice: "casque ou couronne" },
+  { cle: "armure", libelle: "Armure", x: 26.1, y: 136.3, w: 61.2, h: 60.5, icone: "armure", indice: "armure de corps" },
+  { cle: "gants", libelle: "Gants", x: 26.5, y: 233.5, w: 60.5, h: 62.6, icone: "gants", indice: "une paire" },
+  { cle: "bottes", libelle: "Bottes", x: 26.1, y: 330.7, w: 59.8, h: 62.6, icone: "bottes", indice: "une paire" },
+  { cle: "cape", libelle: "Cape", x: 281.6, y: 32.3, w: 63.0, h: 70.2, icone: "cape", indice: "ou fourrure" },
+  { cle: "tenue", libelle: "Tenue", x: 285.2, y: 136.3, w: 59.4, h: 63.0, icone: "tenue", indice: "haillons, tunique…" },
+  { cle: "ceinture", libelle: "Ceinture", x: 287.7, y: 233.5, w: 56.9, h: 62.6, icone: "ceinture", indice: "ou boucle" },
+  { cle: "main_d", libelle: "Main droite", x: 288.1, y: 330.7, w: 56.5, h: 62.6, icone: "arme", indice: "arme" },
+  { cle: "main_g", libelle: "Main gauche", x: 27.9, y: 431.9, w: 56.9, h: 81.1, icone: "bouclier", indice: "bouclier ou arme" },
+  { cle: "bijoux", libelle: "Bijoux", x: 276.5, y: 435.8, w: 71.3, h: 71.0, icone: "amulette", indice: "amulettes, bagues", multiple: true, rond: true, sous: ["amulette", "bague"] },
   // à la ceinture ou en bandoulière : 3 emplacements, armes ou objets légers ou normaux
-  { cle: "sangle1", libelle: "Ceinture ou bandoulière 1", court: "", x: 61, y: 650, w: 72, h: 96, icone: "sangle", indice: "arme ou objet", sangle: true },
-  { cle: "sangle2", libelle: "Ceinture ou bandoulière 2", court: "", x: 149, y: 650, w: 72, h: 96, icone: "sangle", indice: "arme ou objet", sangle: true },
-  { cle: "sangle3", libelle: "Ceinture ou bandoulière 3", court: "", x: 237, y: 650, w: 72, h: 96, icone: "sangle", indice: "arme ou objet", sangle: true },
+  { cle: "sangle1", libelle: "Ceinture ou bandoulière 1", court: "", x: 128.3, y: 446.8, w: 34, h: 52, icone: "sangle", indice: "", sangle: true },
+  { cle: "sangle2", libelle: "Ceinture ou bandoulière 2", court: "", x: 167.4, y: 446.8, w: 34, h: 52, icone: "sangle", indice: "", sangle: true },
+  { cle: "sangle3", libelle: "Ceinture ou bandoulière 3", court: "", x: 206.6, y: 446.8, w: 34, h: 52, icone: "sangle", indice: "", sangle: true },
 ];
-const HAUTEUR_POUPEE = 800;
+const CADRE_SANGLES = { x: 123.2, y: 431.8, w: 122.5, h: 82.0 };
+const HAUTEUR_POUPEE = 650;
 const SANGLES = new Set(["sangle1", "sangle2", "sangle3"]);
 // ce qui peut se porter à la ceinture ou en bandoulière : les armes et boucliers, et les objets d'inventaire qui ne se portent pas sur le corps
 const vaALaSangle = (c) => /Une main|Deux mains|Bouclier/.test(c?.emplacement || "") || (!c?.emplacement && c?.onglet === "Inventaire");
@@ -1075,6 +1076,13 @@ function compatibles(cle) {
   return res.sort((a, b) => a.c.nom.localeCompare(b.c.nom, "fr"));
 }
 const portesDans = (cle) => [...etat.main].filter(([, m]) => casesPortees(m).includes(cle)).map(([id]) => etat.cartes.get(id)).filter(Boolean);
+// une case de l'illustration peut regrouper plusieurs emplacements (les bijoux : amulettes et bagues)
+const portesCase = (k) => [...new Set((k.sous || [k.cle]).flatMap(portesDans))];
+function compatiblesCase(k) {
+  if (!k.sous) return compatibles(k.cle);
+  const vus = new Set();
+  return k.sous.flatMap(compatibles).filter((o) => !vus.has(o.c.id) && vus.add(o.c.id)).sort((a, b) => a.c.nom.localeCompare(b.c.nom, "fr"));
+}
 
 async function equiper(id, cases) {
   const changes = [];
@@ -1099,7 +1107,7 @@ async function equiper(id, cases) {
 function rendrePoupee(zone) {
   const nom = etat.profil.personnage || etat.profil.nom;
   const vignetteCase = (k) => {
-    const cs = portesDans(k.cle);
+    const cs = portesCase(k);
     if (!cs.length) return `<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke="#6b4a2a" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">${ICONES_CASE[k.icone]}</g></svg>
       <span class="indice-case">${k.indice}</span>`;
     const c = cs[cs.length - 1];
@@ -1113,24 +1121,15 @@ function rendrePoupee(zone) {
       <button class="bouton-selection" id="vers-inventaire">${icone("i-sac")}Mon inventaire</button></div>
     <p class="poupee-aide">${peutEquiper() ? "Touche une case pour y porter une carte de ta main." : etat.profil?.groupe === "foundry" ? "Ton équipement suit ton personnage dans Foundry." : ""}</p>
     <div class="poupee-cadre"><div class="poupee" aria-label="Équipement de ${echap(nom)}">
-      <svg width="370" height="656" viewBox="0 0 370 656" aria-hidden="true" style="position: absolute; left: 0; top: 0">
-      <g fill="none" stroke="#4a3a2a" stroke-width="1"><path d="M74 58 L86 58 L176 40"/><path d="M74 171 L86 171 L140 96"/><path d="M74 284 L86 284 L172 200"/><path d="M74 397 L86 397 L128 240"/><path d="M296 58 L284 58 L200 120"/><path d="M296 171 L284 171 L192 80"/><path d="M296 284 L284 284 L212 218"/><path d="M296 397 L284 397 L243 240"/><path d="M60 486 L60 474 L128 246"/><path d="M310 486 L310 474 L243 246"/><path d="M185 494 L185 484 L166 474"/></g>
-      <g fill="#e4d5b2" stroke="#4a3a2a" stroke-width="1"><circle cx="176" cy="40" r="2.4"/><circle cx="140" cy="96" r="2.4"/><circle cx="172" cy="200" r="2.4"/><circle cx="128" cy="240" r="2.4"/><circle cx="200" cy="120" r="2.4"/><circle cx="192" cy="80" r="2.4"/><circle cx="212" cy="218" r="2.4"/><circle cx="243" cy="240" r="2.4"/><circle cx="128" cy="246" r="2.4"/><circle cx="243" cy="246" r="2.4"/><circle cx="166" cy="474" r="2.4"/></g>
-    </svg>
-      <div class="poupee-silhouette" role="img" aria-label="Silhouette du personnage"><svg width="180" height="470" viewBox="0 0 180 470" aria-hidden="true" style="position: absolute; left: 0; top: 0">
-          <path d="M46 70 L134 70 L146 150 L156 260 L166 380 L170 446 L160 438 L152 452 L142 440 L132 456 L122 444 L58 444 L48 456 L38 440 L28 452 L20 438 L10 446 L14 380 L24 260 L34 150 Z" fill="#5c4a3b" opacity="0.85"/>
-          <g fill="#40332a"><circle cx="16" cy="128" r="6.5"/><path d="M19 133 L23 129 L44 154 L40 158 Z"/><path d="M28 168 L54 144 L57 148 L32 172 Z"/><path d="M43 158 L50 151 L170 424 L168 434 L162 432 Z"/></g>
-          <path d="M90 6 L98 7 L104 14 L106 26 L105 40 L102 50 L100 56 L106 58 L114 53 L112 62 L124 59 L120 68 L132 65 L128 74 L138 76 L142 86 L144 100 L146 130 L151 150 L152 175 L150 200 L153 215 L149 232 L138 235 L134 222 L134 200 L132 170 L128 140 L124 118 L122 140 L118 175 L122 200 L126 232 L131 262 L124 270 L122 300 L125 330 L120 350 L122 380 L120 415 L124 440 L131 452 L129 463 L96 463 L96 440 L98 410 L97 370 L99 345 L96 300 L92 276 L90 272 L88 276 L84 300 L81 345 L83 370 L82 410 L84 440 L84 463 L51 463 L49 452 L56 440 L60 415 L58 380 L60 350 L55 330 L58 300 L56 270 L49 262 L54 232 L58 200 L62 175 L58 140 L56 118 L52 140 L48 170 L46 200 L46 222 L42 235 L31 232 L27 215 L30 200 L28 175 L29 150 L34 130 L36 100 L38 86 L42 76 L52 74 L48 65 L60 68 L56 59 L68 62 L66 53 L74 58 L80 56 L78 50 L75 40 L74 26 L76 14 L82 7 Z" fill="#40332a"/>
-          <g fill="none" stroke="#d8c7a0" stroke-width="0.9" stroke-linecap="round" opacity="0.28"><path d="M72 120 C82 126 98 126 108 120"/><path d="M62 200 L118 200"/><path d="M62 206 L118 206"/><path d="M58 330 L70 334"/><path d="M122 330 L110 334"/><path d="M146 150 L132 154"/><path d="M34 150 L48 154"/></g>
-      </svg></div>
+      <img class="poupee-illustration" src="img/equipement.webp" alt="" width="370" height="555" draggable="false">
       ${CASES.map((k) => {
-        const cs = portesDans(k.cle);
-        return `<button class="case-equip${cs.length ? " pleine" : ""}" data-case="${k.cle}" style="left:${k.x}px;top:${k.y}px;width:${k.w}px;height:${k.h}px"
+        const cs = portesCase(k);
+        return `<button class="case-equip${cs.length ? " pleine" : ""}${k.rond ? " ronde" : ""}${k.sangle ? " petite" : ""}" data-case="${k.cle}" style="left:${k.x}px;top:${k.y}px;width:${k.w}px;height:${k.h}px"
           aria-label="${k.libelle} : ${cs.length ? echap(cs.map((c) => c.nom).join(", ")) : "vide"}" ${peutEquiper() || cs.length ? "" : "disabled"}>${vignetteCase(k)}</button>
-          ${k.sangle ? "" : `<span class="libelle-case" style="left:${k.x - 8}px;top:${k.y + k.h + 4}px;width:${k.w + 16}px">${k.libelle}</span>`}`;
+          ${k.sangle ? "" : `<span class="libelle-case" style="left:${k.x - 10}px;top:${k.y + k.h + (k.y > 400 ? 14 : 6)}px;width:${k.w + 20}px">${k.libelle}</span>`}`;
       }).join("")}
-      <p class="titre-sangles"><span></span>À la ceinture ou en bandoulière<span></span></p>
-      <p class="regle-mains">Deux mains : deux armes à une main, une arme et un bouclier, ou une arme à deux mains. Ceinture ou bandoulière : trois armes ou objets légers ou normaux.</p>
+      <span class="libelle-case" style="left:${CADRE_SANGLES.x - 20}px;top:${CADRE_SANGLES.y + CADRE_SANGLES.h + 14}px;width:${CADRE_SANGLES.w + 40}px">Ceinture ou bandoulière</span>
+      <p class="regle-mains">Deux mains : deux armes à une main, une arme et un bouclier, ou une arme à deux mains. Ceinture ou bandoulière : trois armes ou objets légers ou normaux. Bijoux : amulettes et bagues, sans limite.</p>
     </div></div>
   </section>`;
   const cadre = $(".poupee-cadre", zone), poupee = $(".poupee", zone);
@@ -1142,8 +1141,8 @@ function rendrePoupee(zone) {
 }
 
 function choisirPourCase(k) {
-  const portes = portesDans(k.cle);
-  const options = peutEquiper() ? compatibles(k.cle) : [];
+  const portes = portesCase(k);
+  const options = peutEquiper() ? compatiblesCase(k) : [];
   const f = document.createElement("div");
   f.className = "feuille";
   f.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="titre-case">
