@@ -237,7 +237,7 @@ const donnees = {
     const [cartes, faces, reglages] = await Promise.all([toutLire("cartes"), toutLire("faces"), toutLire("reglages")]);
     const r = { cartes, faces, reglages };
     if (estMJ()) {
-      [r.joueurs, r.mains] = await Promise.all([toutLire("profils"), toutLire("mains")]);
+      [r.joueurs, r.mains, r.notes] = await Promise.all([toutLire("profils"), toutLire("mains"), toutLire("notes_mj").catch(() => [])]);
     } else {
       r.main = await toutLire("mains", (q) => q.eq("joueur", etat.profil.id));
     }
@@ -313,7 +313,8 @@ const donnees = {
     const cartes = cat.cartes.map((c) => ({ ...c, maj_le: new Date().toISOString() }));
     const faces = cat.faces.map(({ carte_id, cle, version, pour_joueur, dos, face, extra, largeur, hauteur, ordre }) =>
       ({ carte_id, cle, version, pour_joueur, dos, face, extra, largeur, hauteur, ordre }));
-    const total = cartes.length + faces.length;
+    const notes = (cat.notes_mj || []).map(({ carte_id, texte }) => ({ carte_id, texte }));
+    const total = cartes.length + faces.length + notes.length;
     let fait = 0;
     if (DEMO) { progression(1); return { cartes: cartes.length, faces: faces.length }; }
     for (const m of morceaux(cartes, 500)) {
@@ -327,6 +328,15 @@ const donnees = {
       const { error } = await sb.from("faces").insert(m);
       if (error) throw error;
       progression((fait += m.length) / total);
+    }
+    if (cat.notes_mj) {
+      const { error: e2 } = await sb.from("notes_mj").delete().neq("carte_id", "");
+      if (e2) throw e2;
+      for (const m of morceaux(notes, 500)) {
+        const { error } = await sb.from("notes_mj").insert(m);
+        if (error) throw error;
+        progression((fait += m.length) / total);
+      }
     }
     return { cartes: cartes.length, faces: faces.length };
   },
@@ -407,6 +417,7 @@ async function entrer() {
       etat.joueurs = d.joueurs.filter((j) => j.role !== "mj").sort((a, b) => a.nom.localeCompare(b.nom));
       etat.mains = new Map(etat.joueurs.map((j) => [j.id, new Map()]));
       for (const m of d.mains) etat.mains.get(m.joueur)?.set(m.carte_id, m.quantite);
+      etat.notes = new Map((d.notes || []).map((n) => [n.carte_id, n.texte]));
     } else {
       etat.main = new Map(d.main.map((m) => [m.carte_id, m]));
       const premier = ONGLETS_JOUEUR.find((o) => cartesOnglet(o.id).length);
@@ -665,7 +676,8 @@ function rendreOutils() {
 
 function filtrerRecherche(liste) {
   const q = plat(etat.recherche).trim();
-  return q ? liste.filter((c) => plat(c.nom).includes(q) || plat(c.sous_onglet).includes(q) || plat(c.scenario).includes(q)) : liste;
+  const texte = (c) => c._recherche ??= plat([c.nom, c.sous_onglet, c.scenario, c.emplacement, c.poids, ...Object.values(c.details || {})].filter(Boolean).join(" "));
+  return q ? liste.filter((c) => texte(c).includes(q)) : liste;
 }
 
 function nombreFiltresActifs() {
@@ -1019,6 +1031,15 @@ const HAUTEUR_POUPEE = 800;
 const SANGLES = new Set(["sangle1", "sangle2", "sangle3"]);
 // ce qui peut se porter à la ceinture ou en bandoulière : les armes et boucliers, et les objets d'inventaire qui ne se portent pas sur le corps
 const vaALaSangle = (c) => /Une main|Deux mains|Bouclier/.test(c?.emplacement || "") || (!c?.emplacement && c?.onglet === "Inventaire");
+// la ceinture ou la bandoulière n'accepte que les objets légers ou normaux (et minuscules)
+function refusSangle(c) {
+  const p = c?.poids;
+  if (!p || ["Minuscule", "Léger", "Normal"].includes(p)) return "";
+  if (p === "Lourd") return "Trop lourd pour la ceinture";
+  if (/^\d+$/.test(p)) return `Trop encombrant (${p} emplacements)`;
+  if (/\+\s*1/.test(p)) return "Trop lourd (une catégorie de plus)";
+  return "";
+}
 const JETON_CASES = { "Une main": ["main"], "Deux mains": ["main_d", "main_g"], "Bouclier": ["main_g"], "Corps (armure)": ["armure"],
   "Tête": ["tete"], "Tenue": ["tenue"], "Cape": ["cape"], "Gants": ["gants"], "Bottes": ["bottes"], "Ceinture": ["ceinture"],
   "Amulette": ["amulette"], "Bague": ["bague"] };
@@ -1032,7 +1053,7 @@ function compatibles(cle) {
   const res = [];
   for (const [id] of etat.main) {
     const c = etat.cartes.get(id);
-    if (SANGLES.has(cle)) { if (vaALaSangle(c)) res.push({ c, cases: [cle] }); continue; }
+    if (SANGLES.has(cle)) { if (vaALaSangle(c)) res.push({ c, cases: [cle], refus: refusSangle(c) }); continue; }
     const f = facons(c).find((l) => l.includes(cle) || (l.includes("main") && (cle === "main_d" || cle === "main_g")));
     if (f) res.push({ c, cases: f.map((x) => (x === "main" ? cle : x)) });
   }
@@ -1116,8 +1137,8 @@ function choisirPourCase(k) {
         <img src="${urlImage(vignetteDe(c), "t")}" alt=""><span><strong>${echap(c.nom)}</strong>Porté${casesPortees(etat.main.get(c.id)).length > 1 ? `, occupe ${casesPortees(etat.main.get(c.id)).length} cases` : ""}</span>
         <button class="bouton discret" data-voir="${c.id}">Voir</button>${peutEquiper() ? `<button class="bouton discret" data-retirer="${c.id}">Retirer</button>` : ""}</div>`).join("")}</div>` : ""}
     ${peutEquiper() ? (options.filter((o) => !portes.includes(o.c)).length
-      ? `<p>${portes.length && !k.multiple ? "Ou remplacer par :" : "Cartes de ta main qui se portent ici :"}</p><div class="liste-case">${options.filter((o) => !portes.includes(o.c)).map((o, i) => `<button class="ligne-case" data-mettre="${i}">
-          <img src="${urlImage(vignetteDe(o.c), "t")}" alt=""><span><strong>${echap(o.c.nom)}</strong>${echap(o.c.emplacement)}</span></button>`).join("")}</div>`
+      ? `<p>${portes.length && !k.multiple ? "Ou remplacer par :" : "Cartes de ta main qui se portent ici :"}</p><div class="liste-case">${options.filter((o) => !portes.includes(o.c)).map((o, i) => `<button class="ligne-case${o.refus ? " refusee" : ""}" data-mettre="${i}" ${o.refus ? "disabled" : ""}>
+          <img src="${urlImage(vignetteDe(o.c), "t")}" alt=""><span><strong>${echap(o.c.nom)}</strong>${o.refus ? `<em>${o.refus}</em>` : echap([o.c.emplacement, o.c.poids].filter(Boolean).join(" · ") || (k.sangle ? "Poids non renseigné" : ""))}</span></button>`).join("")}</div>`
       : `<p>${portes.length ? "Aucune autre carte de ta main ne se porte ici." : "Aucune carte de ta main ne se porte ici pour l'instant."}</p>`) : ""}
     <button class="bouton discret" id="fermer-case">Fermer</button>
   </div>`;
@@ -1220,11 +1241,13 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
       <div class="legende">
         ${annonce ? `<p class="annonce">${echap(annonce)}</p>` : ""}
         <h2>${echap(carte.nom)}</h2>
+        ${carte.details?.["Sous-titre"] ? `<p class="sous-titre">${echap(carte.details["Sous-titre"])}</p>` : ""}
         <p class="meta">${echap([carte.sous_onglet?.replace(/^Règles · /, "Règles : "), carte.scenario].filter(Boolean).join(", "))}</p>
-        ${carte.emplacement ? `<p class="emplacement">Se porte : ${echap(carte.emplacement)}</p>` : ""}
+        ${carte.emplacement || carte.poids ? `<p class="emplacement">${echap([carte.emplacement && `Se porte : ${carte.emplacement}`, carte.poids && `Poids : ${/^\d+$/.test(carte.poids) ? `${carte.poids} emplacements` : carte.poids}`].filter(Boolean).join(" · "))}</p>` : ""}
         <div class="pages"></div>
       </div>
       <div class="actions-carte attente"></div>
+      ${ficheCarte(carte)}
       ${estMJ() ? `<div class="panneau-mj"></div>` : ""}
     </div>`;
   document.body.appendChild(voile);
@@ -1323,6 +1346,27 @@ function toucheVue(e) {
   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toucher(vueOuverte); }
   if (e.key === "ArrowRight") vueOuverte.liste ? carteVoisine(vueOuverte, 1) : pageSuivante(vueOuverte, 1);
   if (e.key === "ArrowLeft") vueOuverte.liste ? carteVoisine(vueOuverte, -1) : pageSuivante(vueOuverte, -1);
+}
+
+// ---------------------------------------------------------------------
+//  Fiche d'une carte : toutes les colonnes de l'Excel (caractéristiques, prix, effets…)
+// ---------------------------------------------------------------------
+const ATTRIBUTS = ["Force", "Agilité", "Esprit", "Empathie"];
+const HORS_FICHE = new Set(["Sous-titre", "Source", ...ATTRIBUTS]);
+function ficheCarte(carte) {
+  const d = carte.details || {};
+  const note = estMJ() ? etat.notes?.get(carte.id) : "";
+  const lignes = Object.entries(d).filter(([k]) => !HORS_FICHE.has(k));
+  const attributs = ATTRIBUTS.filter((a) => d[a]);
+  if (!lignes.length && !attributs.length && !note) return "";
+  const texteLong = (k, v) => k.startsWith("Texte") || k === "Effet" || v.length > 40;
+  return `<details class="fiche-carte">
+    <summary>Détails de la carte</summary>
+    ${attributs.length ? `<div class="attributs">${attributs.map((a) => `<div><span>${a}</span><strong>${echap(d[a])}</strong></div>`).join("")}</div>` : ""}
+    <dl>${lignes.map(([k, v]) => `<div class="${texteLong(k, v) ? "long" : ""}"><dt>${echap(k)}</dt><dd>${echap(v).replace(/ · /g, "<br>")}</dd></div>`).join("")}</dl>
+    ${note ? `<div class="note-mj"><strong>Texte MJ</strong><p>${echap(note)}</p></div>` : ""}
+    ${d.Source ? `<p class="source">Source : ${echap(d.Source)}</p>` : ""}
+  </details>`;
 }
 
 // retire la vue ouverte sans effacer son voile (il est remplacé par la carte suivante)

@@ -610,3 +610,27 @@ button.ligne-case:hover { border-color: var(--or); }
 .titre-sangles { position: absolute; left: 20px; right: 20px; top: 622px; margin: 0; display: flex; align-items: center; gap: 10px; font-family: var(--titre); font-weight: 700; font-size: 12px; letter-spacing: 0.05em; color: #7a1a12; white-space: nowrap; }
 .titre-sangles span { flex: 1; height: 1px; background: linear-gradient(90deg, rgba(122, 26, 18, 0), #7a1a12); }
 .titre-sangles span:last-child { background: linear-gradient(90deg, #7a1a12, rgba(122, 26, 18, 0)); }
+.ligne-case.refusee { opacity: 0.55; cursor: not-allowed; }
+.ligne-case.refusee em { color: #ff9b8f; font-style: italic; }
+
+/* ---------- Fiche d'une carte (colonnes de l'Excel) ---------- */
+.legende .sous-titre { margin: 2px 0 0; font-style: italic; color: var(--parchemin-2); font-size: 16px; }
+.fiche-carte { position: relative; z-index: 2; width: min(92vw, 520px); margin: 14px auto 0; background: rgba(28, 23, 20, 0.92); border: 1px solid var(--tourbe-3); border-radius: var(--rayon); color: var(--parchemin); text-align: left; }
+.actions-carte.attente + .fiche-carte { visibility: hidden; }
+.fiche-carte summary { cursor: pointer; padding: 10px 14px; font-family: var(--titre); font-size: 15px; letter-spacing: 0.04em; color: var(--or); list-style: none; display: flex; align-items: center; justify-content: space-between; }
+.fiche-carte summary::-webkit-details-marker { display: none; }
+.fiche-carte summary::after { content: ""; width: 8px; height: 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform 0.2s; margin-left: 10px; }
+.fiche-carte[open] summary::after { transform: rotate(-135deg); }
+.fiche-carte .attributs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 0 14px 10px; }
+.fiche-carte .attributs div { text-align: center; border: 1px solid var(--tourbe-3); border-radius: 6px; padding: 6px 2px; background: var(--tourbe); }
+.fiche-carte .attributs span { display: block; font-size: 12px; color: var(--cendre); font-family: var(--titre); letter-spacing: 0.04em; }
+.fiche-carte .attributs strong { font-family: var(--titre); font-size: 22px; }
+.fiche-carte dl { margin: 0; padding: 0 14px 10px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
+.fiche-carte dl div { min-width: 0; }
+.fiche-carte dl div.long { grid-column: 1 / -1; }
+.fiche-carte dt { font-family: var(--titre); font-size: 12px; letter-spacing: 0.05em; color: var(--cendre); }
+.fiche-carte dd { margin: 1px 0 0; font-size: 16px; line-height: 1.35; color: var(--parchemin); overflow-wrap: anywhere; }
+.fiche-carte .note-mj { margin: 0 14px 12px; padding: 8px 12px; border-left: 3px solid var(--sang-vif); background: rgba(142, 27, 27, 0.18); border-radius: 0 6px 6px 0; }
+.fiche-carte .note-mj strong { font-family: var(--titre); font-size: 13px; color: #ffb3a6; }
+.fiche-carte .note-mj p { margin: 2px 0 0; font-size: 16px; }
+.fiche-carte .source { margin: 0; padding: 0 14px 12px; font-size: 13px; color: var(--cendre); font-style: italic; }
