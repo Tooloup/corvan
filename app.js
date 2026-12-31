@@ -533,9 +533,11 @@ async function scanner(id) {
   if (res === "inconnue") return toast("Cette puce ne correspond à aucune carte.");
   if (res === "cachee") return toast("Cette règle n'a pas encore été révélée par le MJ.");
   if (res === "groupe_foundry") return toast("Ton personnage est suivi par Foundry : tes cartes arrivent toutes seules.");
-  if (res === "ajoutee" || res === "deja" || res === "vue" || res === "deja_vue") {
+  if (res === "ajoutee" || res === "exemplaire" || res === "deja" || res === "vue" || res === "deja_vue") {
     if (!etat.cartes.has(id) || !etat.faces.has(id)) await recupererCarte(id);
     if (res === "ajoutee") { etat.main.set(id, { quantite: 1, source: "nfc", recu_le: new Date().toISOString() }); etat.apercues?.delete(id); }
+    // un exemplaire de plus d'une carte déjà en main
+    if (res === "exemplaire") { const m = etat.main.get(id); etat.main.set(id, { ...(m || { source: "nfc" }), quantite: (m?.quantite || 0) + 1, recu_le: new Date().toISOString() }); }
     if (res === "vue") etat.apercues.set(id, { carte_id: id, source: "nfc", vu_le: new Date().toISOString() });
   }
   const carte = etat.cartes.get(id);
@@ -544,7 +546,7 @@ async function scanner(id) {
   rendre();
   ouvrirCarte(id, {
     mode: res === "ajoutee" || res === "vue" ? "drame" : "doux",
-    annonce: res === "ajoutee" ? "Nouvelle carte" : res === "deja" ? "Déjà dans ta main" : res === "vue" ? "Tu découvres une carte" : res === "deja_vue" ? "Déjà vue" : "",
+    annonce: res === "ajoutee" ? "Nouvelle carte" : res === "exemplaire" ? `Un exemplaire de plus (×${etat.main.get(id)?.quantite || 2})` : res === "deja" ? "Déjà dans ta main" : res === "vue" ? "Tu découvres une carte" : res === "deja_vue" ? "Déjà vue" : "",
   });
 }
 
@@ -3146,7 +3148,8 @@ function creerApiDemo() {
       if (c.acces === "aide") return "aide";
       if (c.acces === "supplement") return revelees.has(id) ? "aide" : "cachee";
       if (profil.role === "mj") return "mj";
-      if (mainAlice.has(id)) return "deja";
+      if (mainAlice.has(id) && c.au_scan === "voir") return "deja";
+      if (mainAlice.has(id)) { const m = mainAlice.get(id); mainAlice.set(id, { ...m, quantite: (m.quantite || 1) + 1 }); return "exemplaire"; }
       if (c.au_scan === "voir") {
         if (vuesAlice.has(id)) return "deja_vue";
         vuesAlice.set(id, { carte_id: id, source: "nfc", vu_le: new Date().toISOString() });
