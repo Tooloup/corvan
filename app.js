@@ -1060,6 +1060,21 @@ function sousGroupes(cs) {
   }
   return [];
 }
+matchMedia("(max-width: 899px)").addEventListener?.("change", () => { if (etat.profil && !etat.surHub) rendreContenu(); });
+// sur téléphone, les actions de combat tiennent sur une seule page : une liste compacte par moment du combat
+const PAGE_UNIQUE = new Set(["Actions de combat"]);
+const surTelephone = () => matchMedia("(max-width: 899px)").matches;
+const pageUnique = (g, subs) => PAGE_UNIQUE.has(g) && subs.length > 1 && surTelephone();
+function listeCompacte(subs) {
+  return subs.map(([sg, cs]) => `<section class="bloc-compact"><h3 class="groupe-titre">${echap(sg)}</h3>
+    <div class="liste-compacte">${cs.map((c) => {
+      const cle = vignetteDe(c);
+      const vue = estApercue(c), cachee = estMJ() && estCachee(c), nouvelle = estNouvelle(c);
+      return `<button class="ligne-carte${vue ? " apercue" : ""}${cachee ? " cachee" : ""}${nouvelle ? " nouvelle" : ""}" data-carte="${c.id}">
+        ${cle && !(nouvelle && c.dos_commun) ? `<img src="${urlImage(cle, "t")}" alt="" loading="lazy" decoding="async">` : `<span class="mini-dos">${sceau("")}</span>`}
+        <span>${nouvelle && c.dos_commun ? "Carte non révélée" : echap(c.nom)}</span></button>`;
+    }).join("")}</div></section>`).join("");
+}
 const grille = (cs) => `<div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`;
 function afficherGroupes(groupes, { titreNiveau = "h2" } = {}) {
   if (etat.recherche.trim()) {
@@ -1079,6 +1094,7 @@ function afficherGroupes(groupes, { titreNiveau = "h2" } = {}) {
     return `<div class="ligne-groupe">${retour("retour-sous", unique ? "Toutes les catégories" : libelleGroupe(g))}<${titreNiveau} class="groupe-titre">${echap(sousChoisi[0])}</${titreNiveau}></div>${grille(sousChoisi[1])}`;
   }
   const entete = unique ? "" : `<div class="ligne-groupe">${retour("toutes-categories", "Toutes les catégories")}<${titreNiveau} class="groupe-titre">${echap(libelleGroupe(g))}</${titreNiveau}></div>`;
+  if (pageUnique(g, subs)) return entete + listeCompacte(subs);
   if (subs.length > 1) return entete + tuilesGroupes(subs, { sous: g });
   return entete + grille(cs);
 }
@@ -2149,6 +2165,12 @@ function rendreCatalogue(zone) {
     const cle = `${f.onglet}|${f.moment}|${f.sous}`;
     const sg = etat.sousMJ?.cle === cle ? etat.sousMJ.sg : null;
     const choisi = sg && subs.find(([x]) => x === sg);
+    if (pageUnique(f.sous, subs)) {
+      zone.innerHTML = titre + listeCompacte(subs);
+      brancherVignettes(zone);
+      $("#toutes-categories", zone)?.addEventListener("click", () => { f.sous = ""; etat.sousMJ = null; etat.limite = 150; rendre(); scrollTo({ top: 0 }); });
+      return;
+    }
     if (subs.length > 1 && !choisi) {
       zone.innerHTML = titre + `<p class="groupe-titre">${liste.length} cartes</p>` + tuilesGroupes(subs, { sous: f.sous });
       zone.querySelectorAll("[data-sous-groupe]").forEach((b) => b.addEventListener("click", () => { etat.sousMJ = { cle, sg: b.dataset.sousGroupe }; etat.limite = 150; rendreContenu(); scrollTo({ top: 0 }); }));

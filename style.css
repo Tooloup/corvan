@@ -916,3 +916,18 @@ button.ligne-case:hover { border-color: var(--or); }
 .liseuse-etat.mauvais { color: #ef8a78; }
 @media (max-width: 600px) { .liseuse-barre { flex-wrap: wrap; } .liseuse-titre { flex-basis: calc(100% - 50px); order: -1; } }
 .tuile-pdfs .dos-corvan svg { width: 44%; height: auto; color: var(--or-clair); }
+
+/* ---------- Liste compacte (actions de combat sur téléphone) ---------- */
+.bloc-compact { margin: 4px 0 14px; }
+.bloc-compact .groupe-titre { margin: 0 0 6px; }
+.liste-compacte { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.ligne-carte { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 8px 4px 4px; border-radius: 6px; border: 1px solid var(--tourbe-3); background: rgba(42, 34, 29, 0.85); color: var(--parchemin); font: inherit; font-size: 14px; line-height: 1.2; text-align: left; cursor: pointer; }
+.ligne-carte img, .ligne-carte .mini-dos { flex: none; width: 28px; height: 40px; object-fit: cover; border-radius: 2px; }
+.ligne-carte .mini-dos { display: grid; place-items: center; background: #2a1414; }
+.ligne-carte .mini-dos svg { width: 18px; height: 18px; }
+.ligne-carte span { min-width: 0; overflow-wrap: anywhere; }
+.ligne-carte:active, .ligne-carte:focus-visible { border-color: var(--or); }
+.ligne-carte.apercue { opacity: 0.55; filter: grayscale(1); }
+.ligne-carte.nouvelle { border-color: var(--or); }
+.ligne-carte.cachee { border-style: dashed; }
+.ligne-carte[aria-pressed="true"] { border-color: var(--or-clair); background: rgba(176, 141, 53, 0.2); }
