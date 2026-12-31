@@ -131,6 +131,7 @@ addEventListener("popstate", () => {
   if ($(".tiroir")) { fermerTiroir(); return remettre(); }
   if (vueOuverte) { if (!revenirPile(vueOuverte)) fermerCarte(); return remettre(); }
   if (etat.selection) { arreterSelection(); return remettre(); }
+  if (!etat.surHub && estMJ() && etat.vueMJ === "catalogue" && etat.sousMJ?.sg) { etat.sousMJ = null; rendreContenu(); scrollTo({ top: 0 }); return remettre(); }
   if (!etat.surHub && estMJ() && etat.vueMJ === "catalogue" && etat.filtreMJ.sous) { etat.filtreMJ.sous = ""; rendre(); scrollTo({ top: 0 }); return remettre(); }
   if (!etat.surHub && etat.groupe?.ctx === contexteVue() && etat.groupe.sg) { etat.groupe = { ...etat.groupe, sg: null }; rendreContenu(); scrollTo({ top: 0 }); return remettre(); }
   if (!etat.surHub && groupeOuvert()) { etat.groupe = null; rendreContenu(); scrollTo({ top: 0 }); return remettre(); }
@@ -2067,21 +2068,40 @@ function rendreCatalogue(zone) {
       return;
     }
   }
-  const groupeDonnable = (f.sous || f.scenario) && liste.length > 1 && liste.length <= 300;
-  zone.innerHTML = `${f.sous ? `<div class="ligne-groupe"><button class="bouton-selection" id="toutes-categories">← Toutes les catégories</button><h2 class="groupe-titre">${echap(libelleGroupe(f.sous))}</h2></div>` : ""}
-    <p class="groupe-titre">${liste.length} carte${liste.length > 1 ? "s" : ""}
-      ${groupeDonnable ? ` — <button class="lien" id="donner-groupe">donner ces ${liste.length} cartes à un joueur</button>` : ""}</p>
-    ${liste.length ? `<div class="grille">${liste.slice(0, etat.limite).map((c) => vignette(c)).join("")}</div>` : `<p class="vide"><strong>Aucune carte</strong>Change les filtres ou la recherche.</p>`}
-    ${liste.length > etat.limite ? `<button class="bouton discret plus" id="plus">Afficher plus (${liste.length - etat.limite} restantes)</button>` : ""}`;
+  const titre = f.sous ? `<div class="ligne-groupe"><button class="bouton-selection" id="toutes-categories">← Toutes les catégories</button><h2 class="groupe-titre">${echap(libelleGroupe(f.sous))}</h2></div>` : "";
+  let cartes = liste;
+  if (f.sous && !etat.recherche.trim() && !f.scenario && !f.paquet) {
+    // une catégorie qui en regroupe plusieurs (« Règles ») : un bouton par chapitre
+    const chap = new Map();
+    for (const c of liste) { const g = c.sous_onglet || "Divers"; if (!chap.has(g)) chap.set(g, []); chap.get(g).push(c); }
+    if (chap.size > 1) {
+      zone.innerHTML = titre + `<p class="groupe-titre">${liste.length} cartes, ${chap.size} catégories</p>` + tuilesGroupes([...chap]);
+      zone.querySelectorAll("[data-groupe]").forEach((b) => b.addEventListener("click", () => { f.sous = b.dataset.groupe; etat.limite = 150; rendre(); scrollTo({ top: 0 }); }));
+      $("#toutes-categories", zone)?.addEventListener("click", () => { f.sous = ""; etat.sousMJ = null; etat.limite = 150; rendre(); scrollTo({ top: 0 }); });
+      return;
+    }
+    // puis ses sous-catégories : par scénario (PNJ, Lieux, Créatures…) ou par sous-catégorie de l'Excel
+    const subs = sousGroupes(liste);
+    const cle = `${f.onglet}|${f.moment}|${f.sous}`;
+    const sg = etat.sousMJ?.cle === cle ? etat.sousMJ.sg : null;
+    const choisi = sg && subs.find(([x]) => x === sg);
+    if (subs.length > 1 && !choisi) {
+      zone.innerHTML = titre + `<p class="groupe-titre">${liste.length} cartes</p>` + tuilesGroupes(subs, { sous: f.sous });
+      zone.querySelectorAll("[data-sous-groupe]").forEach((b) => b.addEventListener("click", () => { etat.sousMJ = { cle, sg: b.dataset.sousGroupe }; etat.limite = 150; rendreContenu(); scrollTo({ top: 0 }); }));
+      $("#toutes-categories", zone)?.addEventListener("click", () => { f.sous = ""; etat.sousMJ = null; etat.limite = 150; rendre(); scrollTo({ top: 0 }); });
+      return;
+    }
+    if (choisi) cartes = choisi[1];
+  }
+  const sousTitre = cartes !== liste ? `<div class="ligne-groupe"><button class="bouton-selection" id="retour-sous-mj">← ${echap(libelleGroupe(f.sous))}</button><h2 class="groupe-titre">${echap(etat.sousMJ.sg)}</h2></div>` : titre;
+  zone.innerHTML = `${sousTitre}
+    <p class="groupe-titre">${cartes.length} carte${cartes.length > 1 ? "s" : ""}</p>
+    ${cartes.length ? `<div class="grille">${cartes.slice(0, etat.limite).map((c) => vignette(c)).join("")}</div>` : `<p class="vide"><strong>Aucune carte</strong>Change les filtres ou la recherche.</p>`}
+    ${cartes.length > etat.limite ? `<button class="bouton discret plus" id="plus">Afficher plus (${cartes.length - etat.limite} restantes)</button>` : ""}`;
   brancherVignettes(zone);
   $("#plus", zone)?.addEventListener("click", () => { etat.limite += 300; rendreContenu(); });
-  $("#toutes-categories", zone)?.addEventListener("click", () => { f.sous = ""; etat.limite = 150; rendre(); scrollTo({ top: 0 }); });
-  $("#donner-groupe", zone)?.addEventListener("click", () => choisirJoueur(`Donner ${liste.length} cartes`, async (j) => {
-    for (const c of liste) {
-      if (!etat.mains.get(j.id)?.has(c.id)) { await donnees.donner(j.id, c.id, 1); etat.mains.get(j.id).set(c.id, 1); }
-    }
-    toast(`${liste.length} cartes données à ${j.personnage || j.nom}.`);
-  }));
+  $("#toutes-categories", zone)?.addEventListener("click", () => { f.sous = ""; etat.sousMJ = null; etat.limite = 150; rendre(); scrollTo({ top: 0 }); });
+  $("#retour-sous-mj", zone)?.addEventListener("click", () => { etat.sousMJ = null; etat.limite = 150; rendreContenu(); scrollTo({ top: 0 }); });
 }
 
 function choisirJoueur(titre, action) {
