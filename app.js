@@ -728,7 +728,7 @@ function rendre() {
     etat.poupee = false;
     if (etat.surHub) { /* carrefour */ }
     else if (estMJ()) { etat.vueMJ = b.dataset.nav; }
-    else { etat.onglet = b.dataset.nav; etat.sous = "Tout"; etat.moment = null; }
+    else { etat.onglet = b.dataset.nav; etat.sous = "Tout"; etat.moment = null; etat.depuisHub = false; }
     etat.limite = 150;
     rendre();
     scrollTo({ top: 0 });
@@ -817,6 +817,7 @@ function choisirRayon(d) {
   } else {
     etat.moment = d.rM || null;
     if (!d.rM) { etat.onglet = d.rO; etat.sous = d.rS; }
+    etat.depuisHub = true;
   }
   etat.limite = 150;
   fermerTiroir();
@@ -1150,6 +1151,14 @@ function boutonsRegles(cs) {
 }
 const grille = (cs) => (cs.length && cs.every(estRegle) ? boutonsRegles(cs)
   : `<div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`);
+// au premier niveau d'une vue, le bouton de retour mène au menu principal (ou à l'onglet, pour un rayon ouvert depuis l'onglet)
+const allerAccueil = () => { etat.surHub = true; etat.groupe = null; etat.poupee = false; rendre(); scrollTo({ top: 0 }); };
+function ligneHaut() {
+  const versOnglet = !estMJ() && !etat.moment && etat.sous && etat.sous !== "Tout" && !etat.depuisHub;
+  return `<div class="ligne-groupe">${versOnglet
+    ? `<button class="bouton-selection" id="retour-onglet">← ${echap(etat.onglet)}</button><h2 class="groupe-titre">${echap(libelleGroupe(etat.sous))}</h2>`
+    : `<button class="bouton-selection" id="vers-accueil">← Menu principal</button>`}</div>`;
+}
 function afficherGroupes(groupes, { titreNiveau = "h2" } = {}) {
   if (etat.recherche.trim()) {
     return groupes.map(([g, cs]) => `${groupes.length > 1 ? `<${titreNiveau} class="groupe-titre">${echap(g.replace(/^Règles · /, "Règles : "))}</${titreNiveau}>` : ""}${grille(cs)}`).join("");
@@ -1163,7 +1172,7 @@ function afficherGroupes(groupes, { titreNiveau = "h2" } = {}) {
     const chapitres = groupes.filter(([x]) => x.startsWith("Règles · "));
     if (chapitres.length) choisi = ["Règles", chapitres.flatMap(([, l]) => l), chapitres.map(([x, l]) => [libelleGroupe(x), l])];
   }
-  if (!choisi) return tuilesGroupes(groupes, { pdfs: dansRegles() });
+  if (!choisi) return ligneHaut() + tuilesGroupes(groupes, { pdfs: dansRegles() });
   const [g, cs] = choisi;
   const subs = choisi[2] || sousGroupes(cs);
   const sg = etat.groupe?.ctx === contexteVue() && (unique || etat.groupe.g === g) ? etat.groupe.sg : null;
@@ -1172,7 +1181,7 @@ function afficherGroupes(groupes, { titreNiveau = "h2" } = {}) {
   if (sousChoisi) {
     return `<div class="ligne-groupe">${retour("retour-sous", unique ? "Toutes les catégories" : libelleGroupe(g))}<${titreNiveau} class="groupe-titre">${echap(sousChoisi[0])}</${titreNiveau}></div>${grille(sousChoisi[1])}`;
   }
-  const entete = unique ? "" : `<div class="ligne-groupe">${retour("toutes-categories", "Toutes les catégories")}<${titreNiveau} class="groupe-titre">${echap(libelleGroupe(g))}</${titreNiveau}></div>`;
+  const entete = unique ? ligneHaut() : `<div class="ligne-groupe">${retour("toutes-categories", "Toutes les catégories")}<${titreNiveau} class="groupe-titre">${echap(libelleGroupe(g))}</${titreNiveau}></div>`;
   if (subs.length > 1) return entete + tuilesGroupes(subs, { sous: g, compact: pageUnique(g, subs) });
   return entete + grille(cs);
 }
@@ -1187,7 +1196,9 @@ function brancherGroupes(zone) {
   }));
   $("#toutes-categories", zone)?.addEventListener("click", () => { etat.groupe = null; rendreContenu(); scrollTo({ top: 0 }); });
   $("#retour-sous", zone)?.addEventListener("click", () => { etat.groupe = etat.groupe ? { ...etat.groupe, sg: null } : null; rendreContenu(); scrollTo({ top: 0 }); });
-  zone.querySelectorAll("[data-vers-sous]").forEach((b) => b.addEventListener("click", () => { etat.sous = b.dataset.versSous; etat.groupe = null; rendre(); scrollTo({ top: 0 }); }));
+  zone.querySelectorAll("[data-vers-sous]").forEach((b) => b.addEventListener("click", () => { etat.sous = b.dataset.versSous; etat.groupe = null; etat.depuisHub = false; rendre(); scrollTo({ top: 0 }); }));
+  $("#vers-accueil", zone)?.addEventListener("click", allerAccueil);
+  $("#retour-onglet", zone)?.addEventListener("click", () => { etat.sous = "Tout"; etat.groupe = null; rendre(); scrollTo({ top: 0 }); });
   zone.querySelectorAll("[data-pdfs]").forEach((b) => b.addEventListener("click", ouvrirPdfs));
 }
 
@@ -1205,7 +1216,7 @@ function rendreContenu() {
   if (etat.moment) return rendreMoment(zone);
   let liste = filtrerRecherche(cartesOnglet(etat.onglet));
   if (dansRegles() && !etat.recherche.trim() && !liste.some((c) => dansSous(c, "Règles"))) {
-    zone.innerHTML = `<div class="tuiles-groupes">${tuilePdfs()}</div>`;
+    zone.innerHTML = ligneHaut() + `<div class="tuiles-groupes">${tuilePdfs()}</div>`;
     brancherGroupes(zone);
     return;
   }
@@ -2428,7 +2439,8 @@ function rendreCatalogue(zone) {
     const groupes = new Map();
     for (const c of liste) { const g = c.sous_onglet || "Divers"; if (!groupes.has(g)) groupes.set(g, []); groupes.get(g).push(c); }
     if (groupes.size > 1) {
-      zone.innerHTML = `<p class="groupe-titre">${liste.length} cartes, ${groupes.size} catégories</p>` + tuilesGroupes([...groupes]);
+      zone.innerHTML = `<div class="ligne-groupe"><button class="bouton-selection" id="vers-accueil">← Menu principal</button></div><p class="groupe-titre">${liste.length} cartes, ${groupes.size} catégories</p>` + tuilesGroupes([...groupes]);
+      $("#vers-accueil", zone).addEventListener("click", allerAccueil);
       zone.querySelectorAll("[data-groupe]").forEach((b) => b.addEventListener("click", () => { f.sous = b.dataset.groupe; etat.limite = 150; rendre(); scrollTo({ top: 0 }); }));
       return;
     }
