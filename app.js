@@ -11,6 +11,7 @@ const ONGLETS_JOUEUR = [
   { id: "Inventaire", icone: "i-sac" },
   { id: "Aventure", icone: "i-carte" },
   { id: "Aide de jeu", icone: "i-livre" },
+  { id: "Bibliothèque", icone: "s-livre", court: "Livres" },
 ];
 // raccourcis « en partie » : chaque moment rassemble des rayons de plusieurs onglets
 const MOMENTS = [
@@ -43,6 +44,7 @@ const dansSous = (c, sous) => !sous || sous === "Tout" || (c.sous_onglet || "Div
 const ONGLETS_MJ = [
   { id: "catalogue", libelle: "Catalogue", icone: "i-paquet" },
   { id: "joueurs", libelle: "Joueurs", icone: "i-gens" },
+  { id: "bibliotheque", libelle: "Livres", icone: "s-livre" },
   { id: "reglages", libelle: "Réglages", icone: "i-roue" },
 ];
 
@@ -130,6 +132,7 @@ addEventListener("popstate", () => {
   if (feuille) { feuille.remove(); return remettre(); }
   if ($(".tiroir")) { fermerTiroir(); return remettre(); }
   if (vueOuverte) { if (!revenirPile(vueOuverte)) fermerCarte(); return remettre(); }
+  if (etat.liseuse && !etat.liseuse.fini) { etat.liseuse.fermer(); return remettre(); }
   if (etat.selection) { arreterSelection(); return remettre(); }
   if (!etat.surHub && estMJ() && etat.vueMJ === "catalogue" && etat.sousMJ?.sg) { etat.sousMJ = null; rendreContenu(); scrollTo({ top: 0 }); return remettre(); }
   if (!etat.surHub && estMJ() && etat.vueMJ === "catalogue" && etat.filtreMJ.sous) { etat.filtreMJ.sous = ""; rendre(); scrollTo({ top: 0 }); return remettre(); }
@@ -275,6 +278,42 @@ const donnees = {
     const { data, error } = await sb.rpc("scanner_carte", { p_carte: id });
     if (error) throw error;
     return data;
+  },
+  // ---- bibliothèque
+  async documents() {
+    if (DEMO) return api.documents();
+    const { data, error } = await sb.from("documents").select("*").order("ordre");
+    if (error) throw error;
+    return data;
+  },
+  async ouvrirDocument(id, acces) {
+    if (DEMO) return api.ouvrirDocument(id, acces);
+    const { error } = await sb.from("documents").update({ acces }).eq("id", id);
+    if (error) throw error;
+  },
+  // lien temporaire vers le PDF, délivré par la fonction Supabase « lien-pdf » si l'on a le droit de le lire
+  async lienPdf(id) {
+    if (DEMO) return api.lienPdf(id);
+    const { data, error } = await sb.functions.invoke("lien-pdf", { body: { document: id } });
+    if (error) throw error;
+    return data.url;
+  },
+  async signets(doc) {
+    if (DEMO) return api.signets(doc);
+    const { data, error } = await sb.from("signets").select("*").eq("document", doc).order("page");
+    if (error) throw error;
+    return data;
+  },
+  async ajouterSignet(doc, page, titre) {
+    if (DEMO) return api.ajouterSignet(doc, page, titre);
+    const { data, error } = await sb.from("signets").insert({ document: doc, page, titre }).select().single();
+    if (error) throw error;
+    return data;
+  },
+  async retirerSignet(id) {
+    if (DEMO) return api.retirerSignet(id);
+    const { error } = await sb.from("signets").delete().eq("id", id);
+    if (error) throw error;
   },
   // le MJ révèle (ou recache) des règles de supplément à toute la table
   async reveler(ids, reveler = true) {
@@ -603,7 +642,7 @@ function rendre() {
     ? ONGLETS_MJ.map((o) => `<button data-nav="${o.id}" ${etat.vueMJ === o.id && !etat.surHub ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.libelle}</span></button>`).join("")
     : ONGLETS_JOUEUR.map((o) => {
       const n = cartesOnglet(o.id).filter(estNouvelle).length;
-      return `<button data-nav="${o.id}" ${etat.onglet === o.id && !etat.moment && !etat.surHub && !etat.poupee ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.id}</span>${n ? `<span class="pastille" aria-label="${n} nouvelles">${n}</span>` : ""}</button>`;
+      return `<button data-nav="${o.id}" ${etat.onglet === o.id && !etat.moment && !etat.surHub && !etat.poupee ? 'aria-current="page"' : ""}>${icone(o.icone)}<span>${o.court || o.id}</span>${n ? `<span class="pastille" aria-label="${n} nouvelles">${n}</span>` : ""}</button>`;
     }).join(""));
   RACINE.innerHTML = `
     ${DEMO ? `<div class="bandeau-demo">${estMJ() ? "Démonstration MJ : les modifications ne sont pas enregistrées." : "Démonstration :"}
@@ -643,7 +682,8 @@ function rendre() {
 // ---------------------------------------------------------------------
 //  Rayons latéraux : catégories (rayonnage) et moments de la partie
 // ---------------------------------------------------------------------
-const avecRayon = () => !etat.surHub && (!estMJ() || etat.vueMJ === "catalogue");
+const enBibliotheque = () => (estMJ() ? etat.vueMJ === "bibliotheque" : etat.onglet === "Bibliothèque");
+const avecRayon = () => !etat.surHub && !enBibliotheque() && (!estMJ() || etat.vueMJ === "catalogue");
 const cartesVisibles = () => [...etat.cartes.values()].filter((c) => etat.main.has(c.id) || etat.apercues?.has(c.id) || estAide(c));
 const baseRayon = () => (estMJ() ? [...etat.cartes.values()] : cartesVisibles());
 
@@ -746,7 +786,7 @@ addEventListener("scroll", () => {
 function rendreOutils() {
   const o = $("#outils");
   if (etat.surHub || (etat.poupee && !estMJ())) { o.innerHTML = ""; return; }
-  if (estMJ() && etat.vueMJ !== "catalogue") { o.innerHTML = ""; return; }
+  if ((estMJ() && etat.vueMJ !== "catalogue") || enBibliotheque()) { o.innerHTML = ""; return; }
   o.innerHTML = `<div class="outils-ligne">
       <div class="recherche">${icone("i-loupe")}<input id="cherche" type="search" placeholder="Chercher une carte" value="${echap(etat.recherche)}" aria-label="Chercher une carte"></div>
       <button class="bouton-filtres" id="bouton-filtres" aria-expanded="${etat.filtresOuverts}" aria-controls="filtres">
@@ -1044,6 +1084,7 @@ function rendreContenu() {
   const zone = $("#contenu");
   if (!zone) return;
   if (etat.surHub) return rendreHub(zone);
+  if (enBibliotheque()) return rendreBibliotheque(zone);
   if (estMJ()) {
     if (etat.vueMJ === "joueurs") return rendreJoueurs(zone);
     if (etat.vueMJ === "reglages") return rendreReglages(zone);
@@ -2339,6 +2380,238 @@ function rendreReglages(zone) {
 }
 
 // ---------------------------------------------------------------------
+//  Bibliothèque : les PDF des livres et des scénarios
+// ---------------------------------------------------------------------
+async function rendreBibliotheque(zone) {
+  if (!etat.documents) {
+    zone.innerHTML = `<p class="vide"><strong>Ouverture de la bibliothèque…</strong></p>`;
+    try { etat.documents = await donnees.documents(); }
+    catch (e) {
+      console.error(e);
+      zone.innerHTML = `<p class="vide"><strong>Bibliothèque indisponible</strong>${estMJ() ? "Vérifie que <code>10_bibliotheque.sql</code> a bien été lancé dans Supabase." : "Réessaie dans un instant."}</p>`;
+      return;
+    }
+    if (!enBibliotheque()) return;
+  }
+  const docs = etat.documents;
+  if (!docs.length) {
+    zone.innerHTML = `<p class="vide"><strong>Aucun livre pour l'instant</strong>Le MJ peut t'ouvrir des livres depuis sa bibliothèque.</p>`;
+    return;
+  }
+  const dossiers = new Map();
+  for (const d of docs) { if (!dossiers.has(d.dossier)) dossiers.set(d.dossier, []); dossiers.get(d.dossier).push(d); }
+  const mo = (o) => (o ? `${o >= 1e6 ? (o / 1e6).toFixed(o >= 1e7 ? 0 : 1).replace(".", ",") + " Mo" : Math.max(1, Math.round(o / 1e3)) + " Ko"}` : "");
+  const derniere = (d) => { try { return +localStorage.getItem(`corvan-pdf-${d.id}`) || 0; } catch { return 0; } };
+  zone.innerHTML = `${estMJ() ? `<p class="aide-groupes">Les joueurs ne voient que les livres marqués « Ouvert aux joueurs ». Les PDF restent dans ton compartiment privé : chaque lecture passe par un lien valable une heure.</p>` : ""}
+    ${[...dossiers].map(([dos, l]) => `<section class="rayon-livres"><h2 class="groupe-titre">${echap(dos)}</h2>
+      <ul class="livres">${l.map((d) => `<li class="livre">
+        <button class="livre-ouvrir" data-doc="${d.id}">${icone("s-livre")}<span><strong>${echap(d.titre)}</strong>
+          <small>${[mo(d.octets), derniere(d) > 1 ? `reprendre page ${derniere(d)}` : ""].filter(Boolean).join(" · ")}</small></span></button>
+        ${estMJ() ? `<label class="case livre-acces"><input type="checkbox" data-acces="${d.id}" ${d.acces === "joueurs" ? "checked" : ""}> Ouvert aux joueurs</label>` : ""}
+      </li>`).join("")}</ul></section>`).join("")}`;
+  zone.querySelectorAll("[data-doc]").forEach((b) => b.addEventListener("click", () => ouvrirLivre(docs.find((d) => d.id === b.dataset.doc))));
+  zone.querySelectorAll("[data-acces]").forEach((c) => c.addEventListener("change", async () => {
+    const d = docs.find((x) => x.id === c.dataset.acces);
+    const acces = c.checked ? "joueurs" : "mj";
+    try { await donnees.ouvrirDocument(d.id, acces); d.acces = acces; toast(c.checked ? `« ${d.titre} » est ouvert aux joueurs.` : `« ${d.titre} » est réservé au MJ.`); }
+    catch (e) { console.error(e); c.checked = !c.checked; toast("Le changement n'a pas pu être enregistré."); }
+  }));
+}
+
+// lecteur PDF (pdf.js, chargé à la première ouverture)
+let pdfjs = null;
+async function chargerPdfjs() {
+  if (pdfjs) return pdfjs;
+  const base = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
+  pdfjs = await import(base + "pdf.min.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc = base + "pdf.worker.min.mjs";
+  return pdfjs;
+}
+const plier = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+async function ouvrirLivre(doc) {
+  const f = document.createElement("div");
+  f.className = "liseuse";
+  f.setAttribute("role", "dialog");
+  f.setAttribute("aria-modal", "true");
+  f.setAttribute("aria-label", doc.titre);
+  f.innerHTML = `
+    <div class="liseuse-barre">
+      <button class="bouton-icone" id="ls-fermer" aria-label="Fermer le livre">${icone("i-fermer")}</button>
+      <strong class="liseuse-titre">${echap(doc.titre)}</strong>
+      <span class="liseuse-page"><input id="ls-page" type="number" min="1" value="1" aria-label="Page"> <span id="ls-total">/ …</span></span>
+      <button class="bouton-icone" id="ls-moins" aria-label="Réduire">−</button>
+      <button class="bouton-icone" id="ls-plus" aria-label="Agrandir">+</button>
+      <button class="bouton-icone" id="ls-cherche" aria-label="Chercher dans le livre" aria-expanded="false">${icone("i-loupe")}</button>
+      <button class="bouton-icone" id="ls-signets" aria-label="Signets" aria-expanded="false">${icone("i-coche")}</button>
+    </div>
+    <div class="liseuse-panneau" id="ls-panneau" hidden></div>
+    <div class="liseuse-pages" id="ls-pages" tabindex="0"><p class="liseuse-etat">Ouverture du livre…</p></div>`;
+  document.body.appendChild(f);
+  document.body.style.overflow = "hidden";
+  const L = { doc, pdf: null, zoom: 1, pages: [], rendues: new Map(), page: 1, textes: new Map(), signets: [], fini: false };
+  const zone = $("#ls-pages", f), panneau = $("#ls-panneau", f);
+  const fermer = () => {
+    L.fini = true; L.obs?.disconnect(); L.pdf?.destroy?.(); removeEventListener("resize", L.surRedim); etat.liseuse = null;
+    try { localStorage.setItem(`corvan-pdf-${doc.id}`, L.page); } catch { /* */ }
+    f.remove(); document.body.style.overflow = "";
+    if (enBibliotheque()) rendreContenu();
+  };
+  $("#ls-fermer", f).addEventListener("click", fermer);
+  f.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.stopPropagation(); return panneau.hidden ? fermer() : (panneau.hidden = true); }
+    if (e.target.tagName === "INPUT") return;
+    if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); allerPage(L.page + 1); }
+    if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); allerPage(L.page - 1); }
+  });
+  L.fermer = fermer;
+  etat.liseuse = L;
+
+  try {
+    const [lib, url] = await Promise.all([chargerPdfjs(), donnees.lienPdf(doc.id)]);
+    L.pdf = await lib.getDocument({ url, disableAutoFetch: true, disableStream: false, rangeChunkSize: 262144 }).promise;
+  } catch (e) {
+    console.error(e);
+    zone.innerHTML = `<p class="liseuse-etat mauvais">Ce livre n'a pas pu être ouvert.${estMJ() ? " Vérifie la fonction « lien-pdf » dans Supabase et la règle CORS du compartiment corvan-prive." : " Réessaie dans un instant."}</p>`;
+    return;
+  }
+  if (L.fini) return;
+  $("#ls-total", f).textContent = `/ ${L.pdf.numPages}`;
+  $("#ls-page", f).max = L.pdf.numPages;
+
+  // une boîte par page, à la bonne taille ; le dessin se fait quand la page approche de l'écran
+  const premiere = await L.pdf.getPage(1);
+  const v1 = premiere.getViewport({ scale: 1 });
+  const largeurUtile = () => Math.min(zone.clientWidth - 16, 1100);
+  L.ratio = v1.height / v1.width;
+  zone.innerHTML = Array.from({ length: L.pdf.numPages }, (_, i) => `<div class="liseuse-feuille" data-page="${i + 1}"><span class="liseuse-num">${i + 1}</span></div>`).join("");
+  L.pages = [...zone.querySelectorAll(".liseuse-feuille")];
+  const dimensionner = () => {
+    const l = largeurUtile() * L.zoom;
+    L.pages.forEach((el) => { el.style.width = `${l}px`; el.style.height = `${l * L.ratio}px`; });
+  };
+  dimensionner();
+  async function dessiner(n) {
+    if (L.rendues.has(n) || L.fini) return;
+    const el = L.pages[n - 1];
+    L.rendues.set(n, true);
+    try {
+      const page = await L.pdf.getPage(n);
+      const v = page.getViewport({ scale: 1 });
+      const l = largeurUtile() * L.zoom;
+      const echelle = l / v.width;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const vp = page.getViewport({ scale: echelle * dpr });
+      const c = document.createElement("canvas");
+      c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+      c.style.width = `${l}px`; c.style.height = `${l * (v.height / v.width)}px`;
+      el.style.height = c.style.height;
+      await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+      if (L.fini || !L.rendues.has(n)) return;
+      el.querySelector("canvas")?.remove();
+      el.prepend(c);
+    } catch (e) { console.error(e); L.rendues.delete(n); }
+  }
+  // seules les pages proches restent dessinées (les gros livres restent légers sur téléphone)
+  const oublier = () => {
+    for (const n of [...L.rendues.keys()]) if (Math.abs(n - L.page) > 4) { L.rendues.delete(n); L.pages[n - 1].querySelector("canvas")?.remove(); }
+  };
+  L.obs = new IntersectionObserver((entrees) => {
+    for (const en of entrees) if (en.isIntersecting) dessiner(+en.target.dataset.page);
+  }, { root: zone, rootMargin: "120% 0px" });
+  L.pages.forEach((el) => L.obs.observe(el));
+  zone.addEventListener("scroll", () => {
+    const milieu = zone.scrollTop + zone.clientHeight / 3;
+    let n = 1;
+    for (const el of L.pages) { if (el.offsetTop <= milieu) n = +el.dataset.page; else break; }
+    if (n !== L.page) { L.page = n; $("#ls-page", f).value = n; oublier(); }
+  }, { passive: true });
+  function allerPage(n) {
+    n = Math.max(1, Math.min(L.pdf.numPages, n | 0));
+    L.page = n; $("#ls-page", f).value = n;
+    zone.scrollTo({ top: L.pages[n - 1].offsetTop - 8 });
+  }
+  L.allerPage = allerPage;
+  $("#ls-page", f).addEventListener("change", (e) => allerPage(+e.target.value));
+  const zoomer = (z) => {
+    const n = L.page;
+    L.zoom = Math.max(0.6, Math.min(3, z));
+    L.rendues.clear(); L.pages.forEach((el) => el.querySelector("canvas")?.remove());
+    dimensionner(); allerPage(n);
+  };
+  $("#ls-moins", f).addEventListener("click", () => zoomer(L.zoom / 1.25));
+  $("#ls-plus", f).addEventListener("click", () => zoomer(L.zoom * 1.25));
+  let largeurAvant = zone.clientWidth;
+  L.surRedim = () => { if (Math.abs(zone.clientWidth - largeurAvant) > 40) { largeurAvant = zone.clientWidth; zoomer(L.zoom); } };
+  addEventListener("resize", L.surRedim);
+
+  // reprendre là où l'on s'était arrêté
+  let reprise = 0;
+  try { reprise = +localStorage.getItem(`corvan-pdf-${doc.id}`) || 0; } catch { /* */ }
+  if (reprise > 1) allerPage(reprise);
+  zone.focus();
+
+  // ---- recherche dans le texte
+  async function texteDe(n) {
+    if (L.textes.has(n)) return L.textes.get(n);
+    const t = await (await L.pdf.getPage(n)).getTextContent();
+    const brut = t.items.map((x) => x.str).join(" ").replace(/\s+/g, " ");
+    L.textes.set(n, brut);
+    return brut;
+  }
+  function ouvrirPanneau(quoi) {
+    const deja = !panneau.hidden && panneau.dataset.quoi === quoi;
+    panneau.hidden = deja;
+    panneau.dataset.quoi = quoi;
+    $("#ls-cherche", f).setAttribute("aria-expanded", !deja && quoi === "cherche");
+    $("#ls-signets", f).setAttribute("aria-expanded", !deja && quoi === "signets");
+    if (deja) return;
+    if (quoi === "cherche") {
+      panneau.innerHTML = `<form id="ls-form" class="liseuse-recherche"><input id="ls-mot" type="search" placeholder="Chercher un mot dans ce livre" aria-label="Chercher dans le livre"><button class="bouton">Chercher</button></form><ol id="ls-resultats" class="liseuse-resultats"></ol>`;
+      $("#ls-mot", panneau).focus();
+      $("#ls-form", panneau).addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const mot = plier($("#ls-mot", panneau).value.trim());
+        const res = $("#ls-resultats", panneau);
+        if (mot.length < 2) return;
+        res.innerHTML = `<li class="vide-liste">Recherche…</li>`;
+        const trouves = [];
+        const jeton = (L.recherche = Symbol());
+        for (let n = 1; n <= L.pdf.numPages && trouves.length < 60; n++) {
+          const t = await texteDe(n);
+          if (L.recherche !== jeton || L.fini) return;
+          const i = plier(t).indexOf(mot);
+          if (i >= 0) trouves.push({ n, extrait: t.slice(Math.max(0, i - 50), i + mot.length + 70) });
+          if (n % 20 === 0) res.innerHTML = `<li class="vide-liste">Recherche… page ${n} sur ${L.pdf.numPages}</li>`;
+        }
+        res.innerHTML = trouves.length
+          ? trouves.map((r) => `<li><button data-aller="${r.n}"><b>p. ${r.n}</b> … ${echap(r.extrait)} …</button></li>`).join("")
+          : `<li class="vide-liste">Aucun résultat pour « ${echap($("#ls-mot", panneau).value)} ».</li>`;
+        res.querySelectorAll("[data-aller]").forEach((b) => b.addEventListener("click", () => { allerPage(+b.dataset.aller); if (matchMedia("(max-width: 899px)").matches) panneau.hidden = true; }));
+      });
+    } else {
+      rendreSignets();
+    }
+  }
+  async function rendreSignets() {
+    panneau.innerHTML = `<div class="liseuse-recherche"><button class="bouton" id="ls-ajout">Marquer la page ${L.page}</button></div><ol class="liseuse-resultats" id="ls-liste"><li class="vide-liste">…</li></ol>`;
+    try { L.signets = await donnees.signets(doc.id); } catch { L.signets = []; }
+    const liste = $("#ls-liste", panneau);
+    liste.innerHTML = L.signets.length ? L.signets.map((sg) => `<li><button data-aller="${sg.page}"><b>p. ${sg.page}</b> ${echap(sg.titre || "")}</button><button class="lien" data-retire="${sg.id}" aria-label="Retirer le signet de la page ${sg.page}">retirer</button></li>`).join("")
+      : `<li class="vide-liste">Aucun signet. Marque une page pour la retrouver plus tard, sur tous tes appareils.</li>`;
+    liste.querySelectorAll("[data-aller]").forEach((b) => b.addEventListener("click", () => allerPage(+b.dataset.aller)));
+    liste.querySelectorAll("[data-retire]").forEach((b) => b.addEventListener("click", async () => { await donnees.retirerSignet(+b.dataset.retire).catch(() => {}); rendreSignets(); }));
+    $("#ls-ajout", panneau).addEventListener("click", async () => {
+      const titre = (await texteDe(L.page).catch(() => "")).trim().slice(0, 60);
+      try { await donnees.ajouterSignet(doc.id, L.page, titre); toast(`Page ${L.page} marquée.`); } catch (e) { console.error(e); toast("Le signet n'a pas pu être enregistré."); }
+      rendreSignets();
+    });
+  }
+  $("#ls-cherche", f).addEventListener("click", () => ouvrirPanneau("cherche"));
+  $("#ls-signets", f).addEventListener("click", () => ouvrirPanneau("signets"));
+}
+
+// ---------------------------------------------------------------------
 //  Mode lecteur : un téléphone posé sur la table lit les puces en continu
 //  « Montrer » : la carte devient vue (grisée) ; « Donner » : elle rejoint la main du joueur choisi
 // ---------------------------------------------------------------------
@@ -2458,6 +2731,12 @@ function creerApiDemo() {
   const mainAlice = new Map();
   const vuesAlice = new Map();
   const revelees = new Set();
+  const signetsDemo = [];
+  const docsDemo = [
+    { id: "manuel-joueur", titre: "Manuel du joueur (extrait de démonstration)", dossier: "Livres officiels", octets: 0, acces: "joueurs" },
+    { id: "guide-mj", titre: "Guide du maître de jeu (extrait de démonstration)", dossier: "Livres officiels", octets: 0, acces: "mj" },
+    { id: "chatiment", titre: "Le Châtiment du Corbeau (extrait de démonstration)", dossier: "Scénarios", octets: 0, acces: "mj" },
+  ];
   let rappelRev = () => {};
   let rappelVues = () => {};
   const charge = async () => base || (base = await (await fetch("demo/donnees.json")).json());
@@ -2562,6 +2841,14 @@ function creerApiDemo() {
     async equiper(ids, portes) { ids.forEach((id, i) => { const m = mainAlice.get(id); if (m) m.porte = portes[i] || null; }); },
     async reprendre(joueur, ids) { if (joueur === "demo-alice") ids.forEach((id) => mainAlice.delete(id)); },
     abonner(r, rv, rr) { rappel = r; rappelVues = rv || (() => {}); rappelRev = rr || (() => {}); },
+    async documents() {
+      return profil.role === "mj" ? docsDemo : docsDemo.filter((d) => d.acces === "joueurs");
+    },
+    async ouvrirDocument(id, acces) { const d = docsDemo.find((x) => x.id === id); if (d) d.acces = acces; },
+    async lienPdf(id) { if (!docsDemo.find((x) => x.id === id)) throw new Error("inconnu"); return new URL("demo/exemple.pdf", location.href).href; },
+    async signets(doc) { return signetsDemo.filter((x) => x.document === doc).sort((a, b) => a.page - b.page); },
+    async ajouterSignet(doc, page, titre) { const sg = { id: Date.now(), document: doc, page, titre }; signetsDemo.push(sg); return sg; },
+    async retirerSignet(id) { const i = signetsDemo.findIndex((x) => x.id === id); if (i >= 0) signetsDemo.splice(i, 1); },
     async reveler(ids, oui) { let n = 0; for (const id of ids) { if (oui ? !revelees.has(id) : revelees.has(id)) n++; oui ? revelees.add(id) : revelees.delete(id); } return n; },
     revelerSimule() {
       const c = base.cartes.find((x) => x.acces === "supplement" && !revelees.has(x.id));
