@@ -251,9 +251,9 @@ const donnees = {
     const [cartes, faces, reglages] = await Promise.all([toutLire("cartes"), toutLire("faces"), toutLire("reglages")]);
     const r = { cartes, faces, reglages };
     if (estMJ()) {
-      [r.joueurs, r.mains, r.notes] = await Promise.all([toutLire("profils"), toutLire("mains"), toutLire("notes_mj").catch(() => [])]);
+      [r.joueurs, r.mains, r.notes, r.vuesTous] = await Promise.all([toutLire("profils"), toutLire("mains"), toutLire("notes_mj").catch(() => []), toutLire("cartes_vues").catch(() => [])]);
     } else {
-      r.main = await toutLire("mains", (q) => q.eq("joueur", etat.profil.id));
+      [r.main, r.vuesJoueur] = await Promise.all([toutLire("mains", (q) => q.eq("joueur", etat.profil.id)), toutLire("cartes_vues", (q) => q.eq("joueur", etat.profil.id)).catch(() => [])]);
     }
     return r;
   },
@@ -268,6 +268,13 @@ const donnees = {
   async scanner(id) {
     if (DEMO) return api.scanner(id);
     const { data, error } = await sb.rpc("scanner_carte", { p_carte: id });
+    if (error) throw error;
+    return data;
+  },
+  // le MJ montre une carte (elle apparaît grisée) : à certains joueurs, ou à toute la table présentielle si joueurs est vide
+  async montrer(carte, joueurs = null, source = "mj") {
+    if (DEMO) return api.montrer(carte, joueurs, source);
+    const { data, error } = await sb.rpc("montrer_carte", { p_carte: carte, p_joueurs: joueurs?.length ? joueurs : null, p_source: source });
     if (error) throw error;
     return data;
   },
@@ -315,11 +322,12 @@ const donnees = {
     if (DEMO) return api.deconnexion();
     await sb.auth.signOut();
   },
-  abonner(rappel) {
-    if (DEMO) return api.abonner(rappel);
+  abonner(rappel, rappelVues) {
+    if (DEMO) return api.abonner(rappel, rappelVues);
     const filtre = estMJ() ? {} : { filter: `joueur=eq.${etat.profil.id}` };
     sb.channel("mains-" + etat.profil.id)
       .on("postgres_changes", { event: "*", schema: "public", table: "mains", ...filtre }, (p) => rappel(p.eventType, p.new, p.old))
+      .on("postgres_changes", { event: "*", schema: "public", table: "cartes_vues", ...filtre }, (p) => rappelVues(p.eventType, p.new, p.old))
       .subscribe();
   },
   async importer(cat, progression) {
@@ -432,12 +440,16 @@ async function entrer() {
       etat.mains = new Map(etat.joueurs.map((j) => [j.id, new Map()]));
       for (const m of d.mains) etat.mains.get(m.joueur)?.set(m.carte_id, m.quantite);
       etat.notes = new Map((d.notes || []).map((n) => [n.carte_id, n.texte]));
+      etat.vuesJ = new Map(etat.joueurs.map((j) => [j.id, new Set()]));
+      for (const v of d.vuesTous || []) etat.vuesJ.get(v.joueur)?.add(v.carte_id);
     } else {
       etat.main = new Map(d.main.map((m) => [m.carte_id, m]));
+      // cartes vues mais pas obtenues : elles s'affichent grisées
+      etat.apercues = new Map((d.vuesJoueur || []).filter((v) => !etat.main.has(v.carte_id)).map((v) => [v.carte_id, v]));
       const premier = ONGLETS_JOUEUR.find((o) => cartesOnglet(o.id).length);
       etat.onglet = premier?.id || "Aide de jeu";
     }
-    donnees.abonner(surChangement);
+    donnees.abonner(surChangement, surVue);
     rendre();
     garderHistorique();
     traiterScanEnAttente();
@@ -458,17 +470,18 @@ async function scanner(id) {
   try { res = await donnees.scanner(id); } catch { return toast("Le scan n'a pas abouti. Vérifie ta connexion internet."); }
   if (res === "inconnue") return toast("Cette puce ne correspond à aucune carte.");
   if (res === "groupe_foundry") return toast("Ton personnage est suivi par Foundry : tes cartes arrivent toutes seules.");
-  if (res === "ajoutee" || res === "deja") {
+  if (res === "ajoutee" || res === "deja" || res === "vue" || res === "deja_vue") {
     if (!etat.cartes.has(id) || !etat.faces.has(id)) await recupererCarte(id);
-    if (res === "ajoutee") etat.main.set(id, { quantite: 1, source: "nfc", recu_le: new Date().toISOString() });
+    if (res === "ajoutee") { etat.main.set(id, { quantite: 1, source: "nfc", recu_le: new Date().toISOString() }); etat.apercues?.delete(id); }
+    if (res === "vue") etat.apercues.set(id, { carte_id: id, source: "nfc", vu_le: new Date().toISOString() });
   }
   const carte = etat.cartes.get(id);
   if (!carte) return;
   if (!estMJ()) { etat.onglet = carte.acces === "aide" ? "Aide de jeu" : carte.onglet; etat.sous = "Tout"; }
   rendre();
   ouvrirCarte(id, {
-    mode: res === "ajoutee" ? "drame" : "doux",
-    annonce: res === "ajoutee" ? "Nouvelle carte" : res === "deja" ? "Déjà dans ta main" : "",
+    mode: res === "ajoutee" || res === "vue" ? "drame" : "doux",
+    annonce: res === "ajoutee" ? "Nouvelle carte" : res === "deja" ? "Déjà dans ta main" : res === "vue" ? "Tu découvres une carte" : res === "deja_vue" ? "Déjà vue" : "",
   });
 }
 
@@ -504,11 +517,33 @@ async function surChangement(type, nouveau, ancien) {
   const deja = etat.main.get(nouveau.carte_id);
   if (!etat.faces.has(nouveau.carte_id) || !etat.cartes.has(nouveau.carte_id)) await recupererCarte(nouveau.carte_id);
   etat.main.set(nouveau.carte_id, nouveau);
+  etat.apercues.delete(nouveau.carte_id);
   rendre();
   if (nouveau.source === "nfc") return; // déjà révélée sur cet appareil
   if (!deja) toast(etat.surHub ? "Le MJ te confie une carte. Touche le sceau pour la découvrir." : "Le MJ te confie une carte. Va sur l'accueil pour la découvrir.", 4200);
   else if (nouveau.quantite > deja.quantite) toast(`Tu reçois un exemplaire de plus : « ${etat.cartes.get(nouveau.carte_id)?.nom} ».`);
 }
+
+// une carte vue arrive (le MJ la montre, un lecteur la montre à la table, ou elle quitte la main)
+async function surVue(type, nouveau, ancien) {
+  if (estMJ()) {
+    const v = etat.vuesJ.get((nouveau || ancien)?.joueur);
+    if (!v) return;
+    if (type === "DELETE") v.delete(ancien.carte_id); else v.add(nouveau.carte_id);
+    return;
+  }
+  if (type === "DELETE") { etat.apercues.delete(ancien.carte_id); return rendre(); }
+  if (etat.main.has(nouveau.carte_id)) return;
+  if (!etat.faces.has(nouveau.carte_id) || !etat.cartes.has(nouveau.carte_id)) await recupererCarte(nouveau.carte_id);
+  const neuve = !etat.apercues.has(nouveau.carte_id);
+  etat.apercues.set(nouveau.carte_id, nouveau);
+  // le MJ la remontre : elle repasse en tête des cartes à découvrir
+  if (type === "UPDATE" && ["mj", "lecteur"].includes(nouveau.source)) { etat.vues.delete(nouveau.carte_id); }
+  rendre();
+  if (nouveau.source === "rendue" || nouveau.source === "nfc") return;
+  if (neuve || type === "UPDATE") toast(etat.surHub ? "Le MJ te montre une carte. Touche le sceau pour la découvrir." : "Le MJ te montre une carte. Va sur l'accueil pour la découvrir.", 4200);
+}
+const estApercue = (c) => !estMJ() && !etat.main.has(c.id) && etat.apercues?.has(c.id);
 
 // ---------------------------------------------------------------------
 //  Rendu général
@@ -516,12 +551,12 @@ async function surChangement(type, nouveau, ancien) {
 function cartesOnglet(onglet) {
   const res = [];
   for (const c of etat.cartes.values()) {
-    const enMain = etat.main.has(c.id);
+    const enMain = etat.main.has(c.id) || etat.apercues.has(c.id); // obtenues, et vues (grisées)
     if (onglet === "Aide de jeu" ? c.acces === "aide" || (enMain && c.onglet === onglet) : enMain && c.onglet === onglet) res.push(c);
   }
   return res.sort((a, b) => a.ordre - b.ordre);
 }
-const estNouvelle = (c) => !estMJ() && etat.main.has(c.id) && !etat.vues.has(c.id);
+const estNouvelle = (c) => !estMJ() && (etat.main.has(c.id) || etat.apercues?.has(c.id)) && !etat.vues.has(c.id);
 
 function rendre() {
   const nom = etat.profil.personnage || etat.profil.nom;
@@ -535,7 +570,7 @@ function rendre() {
     }).join(""));
   RACINE.innerHTML = `
     ${DEMO ? `<div class="bandeau-demo">${estMJ() ? "Démonstration MJ : les modifications ne sont pas enregistrées." : "Démonstration :"}
-      ${estMJ() ? "" : `<button class="lien" id="demo-scan">Simuler un scan NFC</button><button class="lien" id="demo-don">Simuler un don du MJ</button>`}</div>` : ""}
+      ${estMJ() ? "" : `<button class="lien" id="demo-scan">Simuler un scan NFC</button><button class="lien" id="demo-don">Simuler un don du MJ</button><button class="lien" id="demo-montre">Simuler « le MJ montre »</button>`}</div>` : ""}
     <div class="app">
       <header class="entete">
         <div class="entete-ligne">${avecRayon() ? `<button class="ouvre-rayon" id="ouvre-rayon" aria-label="Ouvrir les rayons">${icone("i-rayon")}</button>` : ""}<button class="vers-hub" id="vers-hub" aria-label="Revenir au carrefour">${sceau()}<h1>Le Corvan</h1></button><button class="qui" id="menu">${echap(nom)}${estMJ() ? " · MJ" : ""}</button></div>
@@ -562,6 +597,7 @@ function rendre() {
   brancherRayon(RACINE.querySelector(".rayon"));
   $("#demo-scan")?.addEventListener("click", () => scanner(api.prochaineCarte("nfc")));
   $("#demo-don")?.addEventListener("click", () => api.donSimule());
+  $("#demo-montre")?.addEventListener("click", () => api.montrerSimule());
   rendreOutils();
   rendreContenu();
 }
@@ -570,7 +606,7 @@ function rendre() {
 //  Rayons latéraux : catégories (rayonnage) et moments de la partie
 // ---------------------------------------------------------------------
 const avecRayon = () => !etat.surHub && (!estMJ() || etat.vueMJ === "catalogue");
-const cartesVisibles = () => [...etat.cartes.values()].filter((c) => etat.main.has(c.id) || c.acces === "aide");
+const cartesVisibles = () => [...etat.cartes.values()].filter((c) => etat.main.has(c.id) || etat.apercues?.has(c.id) || c.acces === "aide");
 const baseRayon = () => (estMJ() ? [...etat.cartes.values()] : cartesVisibles());
 
 function selectionActuelle() {
@@ -748,8 +784,9 @@ function vignette(c, { qte } = {}) {
   const image = cache
     ? `<img src="${urlImage(c.dos_commun, "t")}" alt="" loading="lazy">`
     : cle ? `<img src="${urlImage(cle, "t")}" alt="" loading="lazy" decoding="async">` : `<div class="dos-corvan">${sceau("")}</div>`;
-  return `<button class="vignette${nouvelle ? " nouvelle" : ""}" data-carte="${c.id}">
-    <span class="cadre">${image}${qte > 1 ? `<span class="qte">×${qte}</span>` : ""}</span>
+  const vue = estApercue(c);
+  return `<button class="vignette${nouvelle ? " nouvelle" : ""}${vue ? " apercue" : ""}" data-carte="${c.id}" ${vue ? 'title="Vue, pas obtenue"' : ""}>
+    <span class="cadre">${image}${qte > 1 ? `<span class="qte">×${qte}</span>` : ""}${vue ? `<span class="marque-vue">Vue</span>` : ""}</span>
     <span class="nom">${cache ? "Carte non révélée" : echap(c.nom)}</span>
   </button>`;
 }
@@ -971,10 +1008,10 @@ function rendreContenu() {
 //  Carrefour : la roue des médaillons
 // ---------------------------------------------------------------------
 // cartes données par le MJ que le joueur n'a pas encore révélées
-const cadeauxMJ = () => (estMJ() ? [] : [...etat.main]
-  .filter(([id, m]) => m.source === "mj" && !etat.vues.has(id) && etat.cartes.has(id))
-  .sort(([, a], [, b]) => (a.recu_le || "").localeCompare(b.recu_le || ""))
-  .map(([id]) => id));
+const cadeauxMJ = () => (estMJ() ? [] : [
+  ...[...etat.main].filter(([id, m]) => m.source === "mj" && !etat.vues.has(id) && etat.cartes.has(id)).map(([id, m]) => [id, m.recu_le]),
+  ...[...etat.apercues].filter(([id, v]) => ["mj", "lecteur"].includes(v.source) && !etat.vues.has(id) && etat.cartes.has(id)).map(([id, v]) => [id, v.vu_le]),
+].sort((a, b) => (a[1] || "").localeCompare(b[1] || "")).map(([id]) => id));
 
 function cartesDestination(d, base) {
   const c = d.cible;
@@ -1281,7 +1318,10 @@ function ouvrirReception(ids) {
   if (!ids.length) return;
   ouvrirCarte(ids[0], { mode: "drame", annonce: annonceReception(ids, 0), reception: { ids, i: 0 } });
 }
-const annonceReception = (ids, i) => (ids.length > 1 ? `Le MJ te confie une carte · ${i + 1} sur ${ids.length}` : "Le MJ te confie une carte");
+const annonceReception = (ids, i) => {
+  const quoi = etat.main.has(ids[i]) ? "Le MJ te confie une carte" : "Le MJ te montre une carte";
+  return ids.length > 1 ? `${quoi} · ${i + 1} sur ${ids.length}` : quoi;
+};
 function receptionSuivante(v) {
   const r = v.reception;
   if (!r) return;
@@ -1359,6 +1399,7 @@ async function ouvrirCarte(id, { mode = "doux", annonce = "", liste = null, depu
       <div class="legende">
         ${annonce ? `<p class="annonce">${echap(annonce)}</p>` : ""}
         <h2>${echap(carte.nom)}</h2>
+        ${estApercue(carte) ? `<p class="mention-vue">Carte vue : tu ne l'as pas obtenue. Elle ne compte pas dans ton inventaire.</p>` : ""}
         ${carte.details?.["Sous-titre"] ? `<p class="sous-titre">${echap(carte.details["Sous-titre"])}</p>` : ""}
         <p class="meta">${echap([carte.sous_onglet?.replace(/^Règles · /, "Règles : "), carte.scenario].filter(Boolean).join(", "))}</p>
         ${carte.emplacement || carte.poids ? `<p class="emplacement">${echap([carte.emplacement && `Se porte : ${carte.emplacement}`, carte.poids && `Poids : ${/^\d+$/.test(carte.poids) ? `${carte.poids} emplacements` : carte.poids}`].filter(Boolean).join(" · "))}</p>` : ""}
@@ -2008,6 +2049,11 @@ function rendrePanneauMJ(v) {
       <select id="don-joueur" aria-label="Joueur"><option value="">Donner à…</option>${etat.joueurs.map((j) => `<option value="${j.id}">${echap(j.personnage || j.nom)} (${nomGroupe(j.groupe)})</option>`).join("")}</select>
       <button class="bouton" id="donner">Donner</button>
     </div>
+    <div class="ligne">
+      <select id="montrer-a" aria-label="Montrer à"><option value="">Toute la table (présentiel)</option>${etat.joueurs.map((j) => `<option value="${j.id}">${echap(j.personnage || j.nom)} (${nomGroupe(j.groupe)})</option>`).join("")}</select>
+      <button class="bouton discret" id="montrer">Montrer</button>
+    </div>
+    ${(() => { const vus = etat.joueurs.filter((j) => etat.vuesJ?.get(j.id)?.has(c.id) && !etat.mains.get(j.id)?.has(c.id)); return vus.length ? `<div class="detenteurs">Vue (sans l'avoir) par : ${vus.map((j) => echap(j.personnage || j.nom)).join(", ")}</div>` : ""; })()}
     <div class="detenteurs">${detenteurs.length ? `Dans la main de : ${detenteurs.map((j) =>
       `${echap(j.personnage || j.nom)} ×${etat.mains.get(j.id).get(c.id)} <button class="lien" data-retirer="${j.id}">retirer</button>`).join(" · ")}` : "Aucun joueur ne l'a."}</div>
     ${c.acces === "aide" ? `<p class="detenteurs">Aide de jeu : tous les joueurs la voient déjà.</p>` : ""}
@@ -2026,6 +2072,15 @@ function rendrePanneauMJ(v) {
     v.faces = facesDe(c, { versionMJ: v.versionMJ });
     afficherPage(v, 0);
     toast(`Dos ${e.target.value} utilisé pour ${c.scenario}.`);
+  });
+  $("#montrer", p).addEventListener("click", async () => {
+    const id = $("#montrer-a", p).value;
+    try {
+      const n = await donnees.montrer(c.id, id ? [id] : null);
+      if (id) etat.vuesJ?.get(id)?.add(c.id); else etat.joueurs.filter((j) => j.groupe !== "foundry").forEach((j) => etat.vuesJ?.get(j.id)?.add(c.id));
+      toast(n ? `« ${c.nom} » montrée à ${n} joueur${n > 1 ? "s" : ""}.` : "Ces joueurs ont déjà cette carte en main.");
+      rendrePanneauMJ(v);
+    } catch (e) { console.error(e); toast("La carte n'a pas pu être montrée."); }
   });
   $("#donner", p).addEventListener("click", async () => {
     const id = $("#don-joueur", p).value;
@@ -2124,11 +2179,21 @@ function rendreReglages(zone) {
       <p id="resultat-import"></p>
     </section>
     <section class="encart">
+      <h3>Lecteurs NFC de la table</h3>
+      <p>Transforme un téléphone Android (Chrome) en lecteur posé sur la table : chaque carte qu'on y passe est aussitôt <strong>montrée</strong> ou <strong>donnée</strong>, sans toucher l'écran. Un téléphone par lecteur.</p>
+      <div class="ligne" style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="bouton" data-lecteur="montrer">Ce téléphone devient le lecteur « Montrer »</button>
+        <button class="bouton discret" data-lecteur="donner">Ce téléphone devient le lecteur « Donner »</button>
+      </div>
+      ${"NDEFReader" in window ? "" : `<p class="detenteurs">Ce navigateur ne lit pas les puces : ouvre le site dans Chrome sur un téléphone Android.${DEMO ? " En démonstration, le lecteur propose de simuler des scans." : ""}</p>`}
+    </section>
+    <section class="encart">
       <h3>Puces NFC</h3>
       <p>Ouvre une carte du catalogue : son lien est en bas. Sur un téléphone Android avec Chrome, le bouton « Écrire sur une puce » l'enregistre directement ; sinon copie le lien dans l'application NFC Tools.</p>
     </section>
     <p class="groupe-titre">${etat.cartes.size} cartes au catalogue.</p>`;
   brancherCaseReveal(zone);
+  zone.querySelectorAll("[data-lecteur]").forEach((b) => b.addEventListener("click", () => ouvrirLecteur(b.dataset.lecteur)));
   zone.querySelectorAll("[data-dos]").forEach((s) => s.addEventListener("change", async () => {
     await donnees.reglage("dos:" + s.dataset.dos, s.value);
     toast(`Dos ${s.value} pour ${s.dataset.dos}.`);
@@ -2152,6 +2217,112 @@ function rendreReglages(zone) {
 }
 
 // ---------------------------------------------------------------------
+//  Mode lecteur : un téléphone posé sur la table lit les puces en continu
+//  « Montrer » : la carte devient vue (grisée) ; « Donner » : elle rejoint la main du joueur choisi
+// ---------------------------------------------------------------------
+async function ouvrirLecteur(mode) {
+  const L = { mode, cible: "", arret: null, dernier: "", quand: 0, verrou: null, historique: [] };
+  const f = document.createElement("div");
+  f.className = `lecteur lecteur-${mode}`;
+  f.setAttribute("role", "dialog");
+  f.setAttribute("aria-modal", "true");
+  f.setAttribute("aria-label", mode === "montrer" ? "Lecteur Montrer" : "Lecteur Donner");
+  const joueurs = etat.joueurs.filter((j) => mode === "montrer" || j.groupe !== "foundry");
+  f.innerHTML = `
+    <div class="lecteur-tete">
+      <span class="lecteur-mode">${mode === "montrer" ? "Lecteur « Montrer »" : "Lecteur « Donner »"}</span>
+      <button class="bouton discret" id="lecteur-fin">Arrêter</button>
+    </div>
+    <p class="lecteur-consigne">${mode === "montrer" ? "Les cartes passées ici apparaissent, grisées, sur le téléphone de :" : "Les cartes passées ici rejoignent la main de :"}</p>
+    <div class="lecteur-cibles" role="radiogroup" aria-label="Destinataire">
+      ${mode === "montrer" ? `<button role="radio" data-cible="" aria-checked="true">Toute la table</button>` : ""}
+      ${joueurs.map((j) => `<button role="radio" data-cible="${j.id}" aria-checked="false">${echap(j.personnage || j.nom)}</button>`).join("")}
+    </div>
+    <div class="lecteur-zone" aria-live="assertive">
+      <div class="lecteur-onde" aria-hidden="true"></div>
+      <p class="lecteur-etat">Démarrage du lecteur…</p>
+      <div class="lecteur-carte"></div>
+    </div>
+    <ol class="lecteur-historique" aria-label="Derniers scans"></ol>
+    ${DEMO || !("NDEFReader" in window) ? `<button class="bouton discret" id="lecteur-simuler">Simuler un scan</button>` : ""}`;
+  document.body.appendChild(f);
+  const etatL = (t, classe = "") => { const p = $(".lecteur-etat", f); p.textContent = t; p.className = "lecteur-etat " + classe; };
+  const choisir = (id) => {
+    L.cible = id;
+    f.querySelectorAll("[data-cible]").forEach((b) => b.setAttribute("aria-checked", b.dataset.cible === id));
+    if (mode === "donner") etatL(id ? `Passe une carte sur le téléphone pour la donner à ${nomJoueur(id)}.` : "Choisis d'abord à qui donner.");
+  };
+  f.querySelectorAll("[data-cible]").forEach((b) => b.addEventListener("click", () => choisir(b.dataset.cible)));
+  if (mode === "donner") choisir(joueurs[0]?.id || "");
+
+  const fermer = () => { L.arret?.abort(); L.verrou?.release?.().catch?.(() => {}); f.remove(); };
+  $("#lecteur-fin", f).addEventListener("click", fermer);
+
+  async function traiter(id) {
+    if (!id) return etatL("Cette puce ne porte pas de carte du Corvan.", "mauvais");
+    const t = Date.now();
+    if (id === L.dernier && t - L.quand < 3000) return; // la même carte posée un peu longtemps
+    L.dernier = id; L.quand = t;
+    const c = etat.cartes.get(id);
+    if (!c) return etatL("Carte inconnue du catalogue.", "mauvais");
+    if (mode === "donner" && !L.cible) return etatL("Choisis d'abord à qui donner.", "mauvais");
+    navigator.vibrate?.(60);
+    try {
+      let texte;
+      if (mode === "montrer") {
+        const n = await donnees.montrer(id, L.cible ? [L.cible] : null, "lecteur");
+        if (L.cible) etat.vuesJ?.get(L.cible)?.add(id); else etat.joueurs.filter((j) => j.groupe !== "foundry").forEach((j) => etat.vuesJ?.get(j.id)?.add(id));
+        texte = n ? `Montrée à ${L.cible ? nomJoueur(L.cible) : `${n} joueur${n > 1 ? "s" : ""}`}` : "Déjà dans leur main";
+      } else {
+        const q = await donnees.donner(L.cible, id, 1);
+        etat.mains.get(L.cible)?.set(id, q);
+        texte = `Donnée à ${nomJoueur(L.cible)}${q > 1 ? ` (×${q})` : ""}`;
+      }
+      const img = vignetteDe(c);
+      $(".lecteur-carte", f).innerHTML = `${img ? `<img src="${urlImage(img, "t")}" alt="">` : ""}<strong>${echap(c.nom)}</strong><span>${texte}</span>`;
+      $(".lecteur-carte", f).classList.remove("arrive"); void f.offsetWidth; $(".lecteur-carte", f).classList.add("arrive");
+      etatL("Prêt : passe la carte suivante.", "bon");
+      L.historique.unshift(`${c.nom} : ${texte.toLowerCase()}`);
+      $(".lecteur-historique", f).innerHTML = L.historique.slice(0, 8).map((h) => `<li>${echap(h)}</li>`).join("");
+    } catch (e) {
+      console.error(e);
+      navigator.vibrate?.([80, 60, 80]);
+      etatL("Échec : vérifie la connexion internet, puis repasse la carte.", "mauvais");
+    }
+  }
+  $("#lecteur-simuler", f)?.addEventListener("click", () => {
+    const tas = [...etat.cartes.values()].filter((c) => c.acces !== "aide");
+    traiter(tas[Math.floor(Math.random() * tas.length)].id);
+  });
+
+  try { L.verrou = await navigator.wakeLock?.request("screen"); } catch { /* l'écran peut se mettre en veille */ }
+  if (!("NDEFReader" in window)) return etatL(DEMO ? "Démonstration : simule des scans avec le bouton ci-dessous." : "Ce navigateur ne lit pas les puces NFC : utilise Chrome sur Android.", DEMO ? "" : "mauvais");
+  try {
+    const lecteur = new window.NDEFReader();
+    L.arret = new AbortController();
+    await lecteur.scan({ signal: L.arret.signal });
+    etatL(mode === "donner" && !L.cible ? "Choisis d'abord à qui donner." : "Prêt : passe une carte au dos du téléphone.", "bon");
+    lecteur.addEventListener("reading", (ev) => traiter(idDepuisPuce(ev.message)));
+    lecteur.addEventListener("readingerror", () => etatL("Puce illisible : repasse-la lentement.", "mauvais"));
+  } catch (e) {
+    console.error(e);
+    etatL(e.name === "NotAllowedError" ? "Autorise le NFC pour ce site (icône à gauche de l'adresse), puis rouvre le lecteur." : "Le NFC n'a pas pu démarrer : vérifie qu'il est activé dans les réglages du téléphone.", "mauvais");
+  }
+}
+const nomJoueur = (id) => { const j = etat.joueurs.find((x) => x.id === id); return j ? j.personnage || j.nom : "?"; };
+// la puce contient le lien de la carte (…/corvan/?c=<id>)
+function idDepuisPuce(message) {
+  for (const r of message?.records || []) {
+    if (!["url", "text", "absolute-url"].includes(r.recordType)) continue;
+    let t = "";
+    try { t = new TextDecoder(r.encoding || "utf-8").decode(r.data); } catch { continue; }
+    const m = t.match(/[?&]c=([a-z0-9]{8,32})/i);
+    if (m) return m[1].toLowerCase();
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------
 //  Démonstration hors ligne (aucune donnée réelle n'est modifiée)
 // ---------------------------------------------------------------------
 function creerApiDemo() {
@@ -2163,6 +2334,8 @@ function creerApiDemo() {
     { id: "demo-bastien", nom: "bastien", role: "joueur", groupe: "foundry", personnage: "Hrolf" },
   ];
   const mainAlice = new Map();
+  const vuesAlice = new Map();
+  let rappelVues = () => {};
   const charge = async () => base || (base = await (await fetch("demo/donnees.json")).json());
   const parNom = (n) => base.cartes.find((c) => c.nom === n)?.id;
   return {
@@ -2185,7 +2358,7 @@ function creerApiDemo() {
     profil: async () => profil,
     async charger() {
       await charge();
-      const visibles = profil.role === "mj" ? base.cartes : base.cartes.filter((c) => c.acces === "aide" || mainAlice.has(c.id));
+      const visibles = profil.role === "mj" ? base.cartes : base.cartes.filter((c) => c.acces === "aide" || mainAlice.has(c.id) || vuesAlice.has(c.id));
       const ids = new Set(visibles.map((c) => c.id));
       return {
         cartes: visibles,
@@ -2194,6 +2367,8 @@ function creerApiDemo() {
         main: [...mainAlice.values()],
         joueurs,
         mains: [...mainAlice.values()].map((m) => ({ joueur: "demo-alice", carte_id: m.carte_id, quantite: m.quantite })),
+        vuesJoueur: [...vuesAlice.values()],
+        vuesTous: [...vuesAlice.values()].map((v) => ({ ...v, joueur: "demo-alice" })),
       };
     },
     async carte(id) { await charge(); return { carte: base.cartes.find((c) => c.id === id), faces: base.faces.filter((f) => f.carte_id === id) }; },
@@ -2203,7 +2378,13 @@ function creerApiDemo() {
       if (c.acces === "aide") return "aide";
       if (profil.role === "mj") return "mj";
       if (mainAlice.has(id)) return "deja";
+      if (c.au_scan === "voir") {
+        if (vuesAlice.has(id)) return "deja_vue";
+        vuesAlice.set(id, { carte_id: id, source: "nfc", vu_le: new Date().toISOString() });
+        return "vue";
+      }
       mainAlice.set(id, { carte_id: id, quantite: 1, source: "nfc" });
+      vuesAlice.delete(id);
       return "ajoutee";
     },
     prochaineCarte() {
@@ -2229,9 +2410,31 @@ function creerApiDemo() {
     },
     async majProfil(id, champs) { Object.assign(joueurs.find((j) => j.id === id) || {}, champs); },
     async deconnexion() { profil = null; },
-    async rendre(ids) { let n = 0; for (const id of ids) if (mainAlice.delete(id)) n++; return n; },
+    async rendre(ids) {
+      let n = 0;
+      for (const id of ids) if (mainAlice.delete(id)) { n++; const v = { carte_id: id, source: "rendue", vu_le: new Date().toISOString() }; vuesAlice.set(id, v); setTimeout(() => rappelVues("INSERT", { ...v, joueur: "demo-alice" }, null), 50); }
+      return n;
+    },
+    async montrer(carte, joueurs) {
+      if (joueurs?.length && !joueurs.includes("demo-alice")) return 1;
+      if (mainAlice.has(carte)) return 0;
+      const v = { carte_id: carte, source: "mj", vu_le: new Date().toISOString(), joueur: "demo-alice" };
+      vuesAlice.set(carte, v);
+      return 1;
+    },
+    montrerSimule() {
+      const libre = base.cartes.find((c) => c.acces !== "aide" && !mainAlice.has(c.id) && !vuesAlice.has(c.id) && c.au_scan === "voir")
+        || base.cartes.find((c) => c.acces !== "aide" && !mainAlice.has(c.id) && !vuesAlice.has(c.id));
+      if (!libre) return toast("Le joueur a déjà vu toutes les cartes de la démonstration.");
+      toast("Le MJ montre une carte…", 1500);
+      setTimeout(() => {
+        const v = { joueur: "demo-alice", carte_id: libre.id, source: "lecteur", vu_le: new Date().toISOString() };
+        vuesAlice.set(libre.id, v);
+        rappelVues("INSERT", v, null);
+      }, 1200);
+    },
     async equiper(ids, portes) { ids.forEach((id, i) => { const m = mainAlice.get(id); if (m) m.porte = portes[i] || null; }); },
     async reprendre(joueur, ids) { if (joueur === "demo-alice") ids.forEach((id) => mainAlice.delete(id)); },
-    abonner(r) { rappel = r; },
+    abonner(r, rv) { rappel = r; rappelVues = rv || (() => {}); },
   };
 }
