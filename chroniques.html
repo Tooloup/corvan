@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chroniques du Corvan</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/cinzel@5.1.0/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/cinzel@5.1.0/700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/eb-garamond@5.1.0/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/eb-garamond@5.1.0/400-italic.css">
+<style>
+:root { --nuit:#120d0b; --tourbe:#1c1714; --parchemin:#ddd0b3; --parchemin-2:#b9ab8c; --cendre:#8f8677; --or:#c9a14a; --sang:#c0322a;
+  --titre:"Cinzel", "Trajan Pro", Georgia, serif; --texte:"EB Garamond", Garamond, Georgia, serif; }
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+body { margin:0; color:var(--parchemin); font:19px/1.55 var(--texte); background:var(--nuit);
+  background-image: radial-gradient(120% 60% at 50% 0%, rgba(142,27,27,.22), transparent 60%), radial-gradient(140% 50% at 50% 110%, rgba(120,18,14,.25), transparent 70%); background-attachment:fixed; }
+.page { max-width: 980px; margin: 0 auto; padding: 48px 20px 80px; }
+.titre { text-align:center; margin-bottom: 30px; }
+.public { display:inline-block; font:700 13px var(--titre); letter-spacing:.18em; text-transform:uppercase; padding:5px 14px; border:1px solid rgba(201,161,74,.6); color:var(--or); border-radius:3px; }
+h1 { font:700 clamp(28px,6vw,48px)/1.1 var(--titre); letter-spacing:.08em; margin:18px 0 10px; color:#efe2c4; text-shadow:0 2px 0 #000, 0 0 30px rgba(192,50,42,.35); }
+.sous { margin:0 auto; max-width:40ch; color:var(--parchemin-2); font-style:italic; }
+.filet { width:220px; height:1px; margin:24px auto 0; background:linear-gradient(90deg,transparent,var(--or),transparent); }
+nav { position:sticky; top:0; z-index:5; display:flex; gap:8px; overflow-x:auto; padding:12px 4px; margin:0 -4px 20px; background:linear-gradient(var(--nuit) 70%, transparent); scrollbar-width:none; }
+nav::-webkit-scrollbar { display:none; }
+nav a { flex:none; color:var(--parchemin); text-decoration:none; font:400 14px var(--titre); letter-spacing:.04em; padding:6px 13px; border:1px solid color-mix(in srgb, var(--ton) 55%, transparent); border-radius:999px; background:rgba(28,23,20,.85); }
+nav a:hover, nav a:focus-visible { border-color:var(--ton); color:#fff; outline:none; }
+.bascule { display:flex; align-items:center; justify-content:center; gap:10px; margin:0 0 24px; color:var(--parchemin-2); font-size:16px; cursor:pointer; }
+.bascule input { width:18px; height:18px; accent-color:var(--sang); }
+.ere { position:relative; margin:0 0 40px; scroll-margin-top:70px; }
+.ere-tete { display:flex; align-items:center; gap:16px; padding:14px 18px; border:1px solid color-mix(in srgb, var(--ton) 40%, #3e3329); border-radius:6px;
+  background:linear-gradient(100deg, color-mix(in srgb, var(--ton) 16%, #1d1815), #1a1512 70%); box-shadow: inset 0 1px 0 rgba(255,230,180,.06), 0 8px 22px rgba(0,0,0,.4); }
+.ere-num { flex:none; display:grid; place-items:center; width:52px; height:52px; rotate:45deg; border:1px solid var(--ton); background:rgba(0,0,0,.35); }
+.ere-num b { rotate:-45deg; }
+.ere-num { font:700 17px var(--titre); color:var(--ton); }
+.ere-num { text-indent:0; }
+.ere-tete h2 { margin:0; font:700 clamp(19px,3.6vw,26px) var(--titre); letter-spacing:.06em; color:#efe2c4; }
+.quand { margin:2px 0 0; color:var(--ton); font-style:italic; }
+.evs { list-style:none; margin:0; padding:18px 0 0 34px; position:relative; }
+.evs::before { content:""; position:absolute; left:15px; top:6px; bottom:6px; width:2px; background:linear-gradient(var(--ton), color-mix(in srgb, var(--ton) 20%, transparent)); }
+.ev { position:relative; padding:4px 0 18px 18px; }
+.noeud { position:absolute; left:-25px; top:12px; width:12px; height:12px; rotate:45deg; background:var(--nuit); border:2px solid var(--ton); box-shadow:0 0 10px color-mix(in srgb, var(--ton) 60%, transparent); }
+.annee { display:inline-block; font:700 15px var(--titre); color:var(--ton); letter-spacing:.06em; margin-bottom:2px; }
+.annee small { font-size:11px; color:var(--cendre); }
+.ev h3 { margin:0 0 4px; font:700 18px/1.25 var(--titre); letter-spacing:.03em; color:#efe2c4; }
+.ev p { margin:0; color:var(--parchemin-2); max-width:68ch; }
+.secret { margin-top:10px !important; padding:10px 14px; border-left:3px solid var(--sang); background:linear-gradient(90deg, rgba(142,27,27,.22), rgba(142,27,27,.04)); color:var(--parchemin) !important; border-radius:0 4px 4px 0; }
+.secret strong { font:700 12px var(--titre); letter-spacing:.14em; text-transform:uppercase; color:#ef8a78; margin-right:6px; }
+.sceau-secret { color:var(--sang); margin-right:6px; }
+body.sans-secrets .secret { display:none; }
+.fin { text-align:center; margin-top:40px; color:var(--cendre); font-style:italic; font-size:16px; }
+@media (min-width: 820px) {
+  .evs { padding-left:0; }
+  .evs::before { left:50%; margin-left:-1px; }
+  .ev { width:50%; padding:4px 34px 22px 0; text-align:right; }
+  .ev:nth-child(even) { margin-left:50%; padding:4px 0 22px 34px; text-align:left; }
+  .ev .noeud { left:auto; right:-7px; }
+  .ev:nth-child(even) .noeud { right:auto; left:-7px; }
+  .ev p { margin-left:auto; }
+  .ev:nth-child(even) p { margin-left:0; }
+  .ev .secret { text-align:left; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior:auto; } }
+@media print { nav, .bascule { display:none; } body { background:#fff; color:#222; } .ev p, .quand { color:#333; } }
+</style></head>
+<body><main class="page">
+<header class="titre"><span class="public">Pour les joueurs</span><h1>Chroniques du Corvan</h1><p class="sous">Ce que l&#x27;on raconte au coin du feu, des premiers dieux à la fin de la Brume</p><div class="filet"></div></header>
+<nav aria-label="Ères"><a href="#dieux" style="--ton:#c9a14a">Le temps des dieux</a><a href="#fracture" style="--ton:#c0322a">La Fracture</a><a href="#guerres" style="--ton:#8a9096">Les guerres aulnoises</a><a href="#brume" style="--ton:#b2312a">L&#x27;âge de la Brume Écarlate</a><a href="#aujourdhui" style="--ton:#d9b56a">Aujourd&#x27;hui</a></nav>
+
+<section class="ere" id="dieux" style="--ton:#c9a14a">
+  <header class="ere-tete"><span class="ere-num"><b>I</b></span><div><h2>Le temps des dieux</h2><p class="quand">Avant la Fracture, il y a plus de mille ans</p></div></header>
+  <ol class="evs"><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Les nains chantent la pierre</h3><p>Artisans du dieu Colosse, les nains bâtissent la sphère du monde par leurs chants minéraux, dans les profondeurs.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Les elfes, rubis semés</h3><p>Le Vagabond vermeil des Cieux sème les elfes sur la terre comme des rubis. Ils ne vieillissent pas : un elfe reste à jamais adulte.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Argile façonne les bêtes</h3><p>Argile modèle les animaux du monde. Les druides le vénèrent encore.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>La Chasseresse souffle</h3><p>Les lycans des bois tiennent leur nature du souffle de la Chasseresse.</p></li></ol>
+</section><section class="ere" id="fracture" style="--ton:#c0322a">
+  <header class="ere-tete"><span class="ere-num"><b>II</b></span><div><h2>La Fracture</h2><p class="quand">Il y a plus de mille ans</p></div></header>
+  <ol class="evs"><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Le partage de la terre</h3><p>Le dieu Corbeau achète la moitié de la terre aux anciens peuples. En échange, il leur donne les orques, qui deviennent les esclaves des elfes et des nains.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>L&#x27;échange d&#x27;otages</h3><p>Pour sceller le partage, elfes et humains échangent des otages. De ces unions naissent les demi-elfes.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>La terre promise</h3><p>Le Corvan est la terre promise aux humains par le Corbeau.</p></li></ol>
+</section><section class="ere" id="guerres" style="--ton:#8a9096">
+  <header class="ere-tete"><span class="ere-num"><b>III</b></span><div><h2>Les guerres aulnoises</h2><p class="quand">Il y a un peu plus de trois siècles</p></div></header>
+  <ol class="evs"><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Les armées venues du sud</h3><p>Des armées d&#x27;Aulnan et d&#x27;Aslénie envahissent le Corvan. Pour beaucoup, ces humains ont trahi la volonté du Corbeau.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Les orques se libèrent</h3><p>Au fil des guerres, les orques échappent à leurs anciens maîtres elfes et nains. Ils sont libres depuis, et ne l&#x27;oublient pas.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Zygofer le tisseur de sorts</h3><p>Gouverneur venu d&#x27;Aulnan, Zygofer ouvre les portes des démons contre les orques, puis contre les armées de son propre roi.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Le roi-démon</h3><p>Zygofer devient le roi-démon du Corvan, avec à ses côtés sa fille, Thérania.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Le col muré</h3><p>Le roi d&#x27;Aulnan fait murer le col qui mène au sud. On ne dit plus le Corvan, mais les Contrées Interdites.</p></li></ol>
+</section><section class="ere" id="brume" style="--ton:#b2312a">
+  <header class="ere-tete"><span class="ere-num"><b>IV</b></span><div><h2>L&#x27;âge de la Brume Écarlate</h2><p class="quand">Trois siècles, dix générations</p></div></header>
+  <ol class="evs"><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>La Brume tombe</h3><p>Une brume rouge, démoniaque, recouvre le pays chaque nuit. Qui s&#x27;y trouve loin de chez soi ne revient pas.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Les villages se cachent</h3><p>Les humains vivent dans des villages fortifiés et camouflés, sans jamais s&#x27;en éloigner. Chacun ignore presque tout de ce qui existe au-delà de la colline.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Les Frères du Rouillé</h3><p>Près d&#x27;Alneroc, à l&#x27;ouest, les prêtres du Rouillé vénèrent Zygofer comme un dieu.</p></li></ol>
+</section><section class="ere" id="aujourdhui" style="--ton:#d9b56a">
+  <header class="ere-tete"><span class="ere-num"><b>V</b></span><div><h2>Aujourd&#x27;hui</h2><p class="quand">La Brume vient de se lever</p></div></header>
+  <ol class="evs"><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>La Brume disparaît</h3><p>Sans que personne sache pourquoi, la Brume Écarlate s&#x27;est retirée. Pour la première fois depuis dix générations, on peut voyager la nuit.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Les anciens peuples, repliés</h3><p>Les elfes se sont retranchés dans leurs forêts, les nains dans leurs montagnes. Les orques, libres, vivent en clans.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Les plaines de l&#x27;est résistent</h3><p>Dans les plaines orientales, des forces se dressent contre Zygofer au nom des anciens dieux.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Des rumeurs à l&#x27;ouest</h3><p>On parle d&#x27;une armée de demi-démons et de morts-vivants rassemblée autour d&#x27;Alneroc.</p></li><li class="ev"><span class="noeud" aria-hidden="true"></span><h3>Le temps des pillards</h3><p>Les routes s&#x27;ouvrent aux aventuriers : explorer les ruines, piller les tombes, bâtir une forteresse. C&#x27;est là que commence votre histoire.</p></li></ol>
+</section>
+<p class="fin">D'après le Manuel du joueur de Forbidden Lands. Les légendes ne disent pas toujours vrai.</p>
+</main>
+
+</body></html>

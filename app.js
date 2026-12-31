@@ -33,6 +33,7 @@ const DESTINATIONS = [
   { id: "regles", court: "Règles", libelle: "Règles", sigle: "s-livre", texte: "Les règles, chapitre par chapitre", cible: { rO: "Aide de jeu", rS: "Règles" } },
   { id: "lieux", court: "Lieux", libelle: "Lieux", sigle: "s-tour", texte: "Les lieux que vous avez découverts", cible: { rO: "Aventure", rS: "Lieux" } },
   { id: "pnj", court: "PNJ", libelle: "PNJ", sigle: "s-masque", texte: "Les personnages croisés en chemin", cible: { rO: "Aventure", rS: "Personnages" } },
+  { id: "chroniques", court: "Chroniques", libelle: "Chroniques", sigle: "s-sablier", texte: "L'histoire du Corvan, des premiers dieux à la fin de la Brume", special: "Frise chronologique" },
 ];
 // aide de jeu visible par tous ; une règle de supplément ne l'est qu'une fois révélée par le MJ
 const estAide = (c) => c.acces === "aide" || (c.acces === "supplement" && (estMJ() || etat.revelees?.has(c.id)));
@@ -131,6 +132,7 @@ addEventListener("popstate", () => {
   if ($(".tiroir")) { fermerTiroir(); return remettre(); }
   if (vueOuverte) { if (!revenirPile(vueOuverte)) fermerCarte(); return remettre(); }
   if (paquetOuvert) { fermerPaquet(); return remettre(); }
+  if ($(".cadre-chroniques")) { fermerChroniques(); return remettre(); }
   if (etat.liseuse && !etat.liseuse.fini) { etat.liseuse.fermer(); return remettre(); }
   if (etat.selection) { arreterSelection(); return remettre(); }
   if (enBibliotheque()) { fermerPdfs(); return remettre(); }
@@ -1249,8 +1251,27 @@ const cadeauxMJ = () => (estMJ() ? [] : [
   ...[...etat.apercues].filter(([id, v]) => ["mj", "lecteur"].includes(v.source) && !etat.vues.has(id) && etat.cartes.has(id)).map(([id, v]) => [id, v.vu_le]),
 ].sort((a, b) => (a[1] || "").localeCompare(b[1] || "")).map(([id]) => id));
 
+// la frise chronologique des joueurs, dans son propre cadre, par-dessus le site
+function ouvrirChroniques() {
+  if ($(".cadre-chroniques")) return;
+  const c = document.createElement("div");
+  c.className = "cadre-chroniques";
+  c.setAttribute("role", "dialog");
+  c.setAttribute("aria-modal", "true");
+  c.setAttribute("aria-label", "Chroniques du Corvan");
+  c.innerHTML = `<div class="cadre-barre"><button class="bouton-selection" id="fermer-chroniques">← Menu principal</button>${estMJ() ? `<span class="cadre-note">Version des joueurs : ta frise secrète reste dans tes artefacts.</span>` : ""}</div><iframe src="chroniques.html" title="Chroniques du Corvan"></iframe>`;
+  $("#fermer-chroniques", c).addEventListener("click", fermerChroniques);
+  document.body.appendChild(c);
+  document.body.style.overflow = "hidden";
+  $("#fermer-chroniques", c).focus();
+}
+function fermerChroniques() {
+  $(".cadre-chroniques")?.remove();
+  document.body.style.overflow = "";
+}
 function cartesDestination(d, base) {
   const c = d.cible;
+  if (!c) return [];
   if (c.rM) { const m = momentDe(c.rM); return base.filter((x) => m.sous.includes(x.sous_onglet)); }
   return base.filter((x) => x.onglet === c.rO && dansSous(x, c.rS));
 }
@@ -1320,8 +1341,8 @@ function rendreHub(zone) {
         : ""}
       ${infos.map(({ d, n, nouvelles: nv }, i) => {
         const a = i * pas;
-        return `<button class="medaillon ${cote(a)}${n ? "" : " sans"}" role="menuitem" data-hub="${i}" style="--a:${a}deg" ${i === sel ? 'aria-current="true"' : ""}
-            aria-label="${echap(d.libelle)}, ${n} carte${n > 1 ? "s" : ""}${nv ? `, ${nv} à révéler` : ""}">
+        return `<button class="medaillon ${cote(a)}${n || d.special ? "" : " sans"}" role="menuitem" data-hub="${i}" style="--a:${a}deg" ${i === sel ? 'aria-current="true"' : ""}
+            aria-label="${echap(d.libelle)}, ${d.special ? echap(d.special) : `${n} carte${n > 1 ? "s" : ""}`}${nv ? `, ${nv} à révéler` : ""}">
           <span class="disque">${icone(d.sigle)}${nv ? `<span class="point" aria-hidden="true"></span>` : ""}</span>
           <span class="etiquette"><span class="long">${echap(d.libelle)}</span><span class="court">${echap(d.court)}</span></span>
         </button>`;
@@ -1337,7 +1358,7 @@ function rendreHub(zone) {
     const { d, n } = infos[i];
     legende.querySelector("strong").textContent = d.libelle;
     legende.querySelector("span").textContent = d.texte;
-    legende.querySelector("b").textContent = n ? `${n} carte${n > 1 ? "s" : ""}` : "Aucune carte pour l'instant";
+    legende.querySelector("b").textContent = d.special || (n ? `${n} carte${n > 1 ? "s" : ""}` : "Aucune carte pour l'instant");
   };
   choisir(sel);
   if (cadeaux.length) {
@@ -1349,7 +1370,8 @@ function rendreHub(zone) {
   meds.forEach((m, i) => {
     m.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") choisir(i); });
     m.addEventListener("focus", () => choisir(i));
-    m.addEventListener("click", () => (infos[i].d.id === "equipement" && !estMJ() ? choixEquipement() : choisirRayon(infos[i].d.cible)));
+    m.addEventListener("click", () => (infos[i].d.id === "chroniques" ? ouvrirChroniques()
+      : infos[i].d.id === "equipement" && !estMJ() ? choixEquipement() : choisirRayon(infos[i].d.cible)));
   });
   $(".roue", zone).addEventListener("keydown", (e) => {
     const k = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
