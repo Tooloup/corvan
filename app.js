@@ -1051,7 +1051,12 @@ function sousGroupes(cs) {
   for (const cle of cles) {
     const m = new Map();
     for (const c of cs) { const k = cle(c); if (!m.has(k)) m.set(k, []); m.get(k).push(c); }
-    if (m.size > 1 && m.size < cs.length) return [...m];
+    if (m.size > 1 && m.size < cs.length) {
+      // « 1 - Déroulement d'un round », « 2 - Se déplacer »… : dans l'ordre des numéros, affichés sans eux
+      const num = (k) => { const x = /^(\d+)\s*-\s*/.exec(k); return x ? +x[1] : Infinity; };
+      return [...m].map(([k, l], i) => [k, l, i]).sort((a, b) => num(a[0]) - num(b[0]) || a[2] - b[2])
+        .map(([k, l]) => [sansNumero(k), [...l].sort((x, y) => x.ordre - y.ordre)]);
+    }
   }
   return [];
 }
