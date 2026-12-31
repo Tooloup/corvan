@@ -1,5 +1,5 @@
 // Cache hors ligne : coquille du site (réseau d'abord) et images des cartes (cache d'abord).
-const VERSION = "corvan-v1";
+const VERSION = "corvan-v2";
 const COQUILLE = ["./", "index.html", "style.css", "app.js", "config.js", "manifest.webmanifest", "icones/icone.svg"];
 
 self.addEventListener("install", (e) => {
@@ -28,4 +28,19 @@ self.addEventListener("fetch", (e) => {
     if (rep.ok) caches.open(VERSION).then((c) => c.put(req, rep.clone()));
     return rep;
   }).catch(() => caches.match(req).then((r) => r || caches.match("index.html"))));
+});
+
+// toucher une notification « le MJ te confie une carte » : on revient sur le site, directement sur le paquet à découvrir
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const fenetres = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const ici = fenetres.find((c) => new URL(c.url).pathname.startsWith(new URL(self.registration.scope).pathname));
+    if (ici) {
+      await ici.focus();
+      ici.postMessage({ corvan: "paquet" });
+    } else {
+      await self.clients.openWindow(new URL("./?paquet=1", self.registration.scope).href);
+    }
+  })());
 });

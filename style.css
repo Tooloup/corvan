@@ -1014,12 +1014,12 @@ button.ligne-case:hover { border-color: var(--or); }
 .carte-paquet.montree { --halo: rgba(150, 190, 235, 0.65); --filet: #b8c9de; }
 .carte-paquet:focus-visible { outline: none; }
 .carte-paquet:focus-visible .recto { box-shadow: 0 0 0 2px var(--filet), 0 18px 34px rgba(0, 0, 0, 0.75); }
-.flotteur { position: relative; display: block; width: 100%; animation: flotte-paquet 3.4s ease-in-out var(--d) infinite alternate; }
+.flotteur { position: relative; display: block; width: 100%; animation: flotte-paquet 3.4s ease-in-out var(--d) infinite alternate; will-change: transform; }
 @keyframes flotte-paquet { from { transform: translateY(5px) rotate(calc(var(--a) * -1)); } to { transform: translateY(-9px) rotate(var(--a)); } }
 .recto { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: var(--ratio-carte); border-radius: 8px; overflow: hidden;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 18px 34px rgba(0, 0, 0, 0.75); background: #140b09; transition: transform 0.25s ease, box-shadow 0.25s ease; }
 .recto img { display: block; width: 100%; height: 100%; object-fit: contain;
-  filter: blur(10px) brightness(0.42) saturate(0.4) drop-shadow(0 0 0 transparent); transform: scale(1.08); transition: filter 0.55s ease 0.18s, transform 0.55s ease 0.18s; }
+  filter: blur(6px) brightness(0.42) saturate(0.4) drop-shadow(0 0 0 transparent); transform: scale(1.08); transition: filter 0.55s ease 0.18s, transform 0.55s ease 0.18s; }
 .recto .dos-corvan { display: grid; place-items: center; width: 100%; height: 100%; color: var(--sang-vif); }
 .recto .dos-corvan svg { width: 50%; }
 /* cadre de la carte cachée : filet de métal, coins ouvragés et sigle */
@@ -1032,7 +1032,7 @@ button.ligne-case:hover { border-color: var(--or); }
 .coin.c3 { bottom: 7px; left: 7px; border-right: 0; border-top: 0; border-bottom-left-radius: 6px; }
 .coin.c4 { bottom: 7px; right: 7px; border-left: 0; border-top: 0; border-bottom-right-radius: 6px; }
 .sigle-cache { width: 38%; height: auto; color: var(--filet); filter: drop-shadow(0 0 10px var(--halo)); animation: sigle 2.4s ease-in-out infinite alternate; }
-@keyframes sigle { from { opacity: 0.65; transform: scale(0.96); } to { opacity: 1; transform: scale(1.03); } }
+@keyframes sigle { from { opacity: 0.6; } to { opacity: 1; } }
 /* gemme : dorée pour une carte confiée, argentée pour une carte montrée */
 .gemme { position: absolute; left: 50%; bottom: -9px; width: 18px; height: 18px; translate: -50% 0; rotate: 45deg; z-index: 2; border: 1px solid rgba(0, 0, 0, 0.6); }
 .donnee .gemme { background: linear-gradient(135deg, #fff1bf, #e0a93a 45%, #8a5a12); box-shadow: 0 0 10px rgba(240, 175, 70, 0.9), 0 0 0 2px #2a1a0c; }
@@ -1098,3 +1098,32 @@ button.ligne-case:hover { border-color: var(--or); }
   .flotteur, .aura, .decouverte .recto, .anneau, .sigle-cache, .paquet::before, .paquet.fini #paquet-fin, .decouverte .rayons { animation: none; }
   .carte-paquet { transform: none; }
 }
+
+/* téléphone : on garde le mouvement des cartes, on allège tout ce qui tourne ou pulse en continu */
+@media (max-width: 899px), (pointer: coarse) {
+  .anneau.a2, .anneau.a3, .paquet::before { animation: none; }
+  .anneau.a3 { background: none; -webkit-mask: none; mask: none; }
+  .aura { animation: none; opacity: 0.75; }
+  .sigle-cache { animation: none; filter: none; }
+  .rayons { width: 190%; }
+  .paquet.fini #paquet-fin { animation: none; }
+  .decouverte .recto img { filter: blur(0) brightness(1) saturate(1) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.6)); }
+}
+
+/* ---------- Notification d'une carte confiée ou montrée ---------- */
+.notif-cadeau { position: fixed; z-index: 35; left: 50%; top: calc(10px + env(safe-area-inset-top)); width: min(94vw, 440px); translate: -50% -140%;
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 10px; border-radius: 14px; cursor: pointer; text-align: left; font: inherit; color: var(--parchemin);
+  background: linear-gradient(180deg, rgba(48, 22, 18, 0.98), rgba(26, 14, 12, 0.98)); border: 1px solid rgba(224, 183, 92, 0.6);
+  box-shadow: 0 0 0 3px rgba(10, 6, 5, 0.7), 0 12px 30px rgba(0, 0, 0, 0.7), 0 0 24px rgba(192, 50, 42, 0.35);
+  transition: translate 0.4s cubic-bezier(.2, 1.3, .4, 1); }
+.notif-cadeau.visible { translate: -50% 0; }
+.notif-logo { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; color: var(--sang-vif);
+  background: radial-gradient(circle, rgba(192, 50, 42, 0.25), transparent 70%); animation: notif-pouls 1.6s ease-in-out infinite; }
+.notif-logo .sceau { width: 40px; height: 40px; filter: drop-shadow(0 0 6px rgba(230, 70, 40, 0.8)); }
+@keyframes notif-pouls { 50% { transform: scale(1.08); } }
+.notif-texte { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.notif-texte strong { font: 700 16px/1.2 var(--titre); letter-spacing: 0.03em; color: #f6e7c6; }
+.notif-texte span { color: var(--or-clair); font-style: italic; font-size: 15px; }
+.notif-nombre { flex: none; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 999px; display: grid; place-items: center;
+  background: var(--sang-vif); color: #fff; font: 700 14px var(--titre); box-shadow: 0 0 10px rgba(192, 50, 42, 0.8); }
+@media (prefers-reduced-motion: reduce) { .notif-logo { animation: none; } .notif-cadeau { transition: none; } }

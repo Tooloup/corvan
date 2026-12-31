@@ -422,6 +422,10 @@ const donnees = {
 (async function demarrer() {
   const params = new URLSearchParams(location.search);
   const scan = params.get("c");
+  if (params.get("paquet")) {
+    try { sessionStorage.setItem("corvan-paquet", "1"); } catch { /* */ }
+    history.replaceState(null, "", location.pathname);
+  }
   if (scan) {
     try { sessionStorage.setItem("corvan-scan", scan); } catch { /* */ }
     history.replaceState(null, "", location.pathname);
@@ -516,6 +520,9 @@ async function traiterScanEnAttente() {
   let id = null;
   try { id = sessionStorage.getItem("corvan-scan"); sessionStorage.removeItem("corvan-scan"); } catch { /* */ }
   if (id) await scanner(id);
+  let paquet = null;
+  try { paquet = sessionStorage.getItem("corvan-paquet"); sessionStorage.removeItem("corvan-paquet"); } catch { /* */ }
+  if (paquet && !estMJ() && cadeauxMJ().length) ouvrirReception(cadeauxMJ());
 }
 
 async function scanner(id) {
@@ -574,9 +581,68 @@ async function surChangement(type, nouveau, ancien) {
   etat.apercues.delete(nouveau.carte_id);
   rendre();
   if (nouveau.source === "nfc") return; // déjà révélée sur cet appareil
-  if (!deja) toast(etat.surHub ? "Le MJ te confie une carte. Touche le sceau pour la découvrir." : "Le MJ te confie une carte. Va sur l'accueil pour la découvrir.", 4200);
+  if (!deja) notifierCadeau();
   else if (nouveau.quantite > deja.quantite) toast(`Tu reçois un exemplaire de plus : « ${etat.cartes.get(nouveau.carte_id)?.nom} ».`);
 }
+
+// ---- Notification d'une carte confiée ou montrée : un bandeau avec le sceau ; le toucher ouvre directement le paquet.
+// Si le site est en arrière-plan et que le joueur l'a permis, le téléphone affiche aussi une notification, avec le logo.
+let minuteurNotif = null;
+function notifierCadeau() {
+  clearTimeout(minuteurNotif);
+  minuteurNotif = setTimeout(afficherNotifCadeau, 500); // plusieurs cartes d'un coup : une seule notification
+}
+function texteNotif() {
+  const ids = cadeauxMJ();
+  const confiees = ids.filter((id) => etat.main.has(id)).length;
+  const n = ids.length;
+  const titre = n > 1 ? (confiees === n ? `Le MJ te confie ${n} cartes` : confiees ? `Le MJ te réserve ${n} cartes` : `Le MJ te montre ${n} cartes`)
+    : confiees ? "Le MJ te confie une carte" : "Le MJ te montre une carte";
+  return { n, titre, corps: n > 1 ? "Touche pour les découvrir" : "Touche pour la découvrir" };
+}
+function ouvrirDepuisNotif() {
+  $(".notif-cadeau")?.remove();
+  const ids = cadeauxMJ();
+  if (!ids.length) return;
+  document.querySelectorAll(".feuille").forEach((x) => x.remove());
+  if ($(".tiroir")) fermerTiroir();
+  if (etat.liseuse && !etat.liseuse.fini) etat.liseuse.fermer();
+  if (vueOuverte) fermerCarte(true);
+  demanderGyroscope();
+  ouvrirReception(ids);
+}
+function afficherNotifCadeau() {
+  if (estMJ()) return;
+  const { n, titre, corps } = texteNotif();
+  if (!n) return;
+  if (document.hidden) notifTelephone(titre, corps);
+  if (paquetOuvert) return; // le paquet est déjà ouvert : rien à annoncer par-dessus
+  $(".notif-cadeau")?.remove();
+  const b = document.createElement("button");
+  b.className = "notif-cadeau";
+  b.setAttribute("aria-live", "assertive");
+  b.innerHTML = `<span class="notif-logo">${sceau()}</span><span class="notif-texte"><strong>${echap(titre)}</strong><span>${corps}</span></span>${n > 1 ? `<span class="notif-nombre">${n}</span>` : ""}`;
+  document.body.appendChild(b);
+  requestAnimationFrame(() => b.classList.add("visible"));
+  navigator.vibrate?.([30, 60, 30]);
+  b.addEventListener("click", ouvrirDepuisNotif);
+  // glisser vers le haut pour l'écarter
+  let y0 = null;
+  b.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
+  b.addEventListener("touchmove", (e) => { if (y0 !== null && e.touches[0].clientY - y0 < -30) { y0 = null; b.classList.remove("visible"); setTimeout(() => b.remove(), 300); } }, { passive: true });
+  setTimeout(() => { if (b.isConnected) { b.classList.remove("visible"); setTimeout(() => b.remove(), 300); } }, 9000);
+}
+async function notifTelephone(titre, corps) {
+  try {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const options = { body: corps, icon: "icones/icone-192.png", badge: "icones/icone-192.png", tag: "corvan-cadeau", renotify: true, data: { ouvrir: "paquet" } };
+    if (reg) await reg.showNotification(titre, options);
+    else new Notification(titre, options).onclick = () => { window.focus(); ouvrirDepuisNotif(); };
+  } catch { /* notification impossible : le bandeau suffit */ }
+}
+// le service worker relaie le toucher d'une notification du téléphone
+navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.corvan === "paquet" && etat.profil) ouvrirDepuisNotif(); });
 
 // une carte vue arrive (le MJ la montre, un lecteur la montre à la table, ou elle quitte la main)
 async function surVue(type, nouveau, ancien) {
@@ -595,7 +661,7 @@ async function surVue(type, nouveau, ancien) {
   if (type === "UPDATE" && ["mj", "lecteur"].includes(nouveau.source)) { etat.vues.delete(nouveau.carte_id); }
   rendre();
   if (nouveau.source === "rendue" || nouveau.source === "nfc") return;
-  if (neuve || type === "UPDATE") toast(etat.surHub ? "Le MJ te montre une carte. Touche le sceau pour la découvrir." : "Le MJ te montre une carte. Va sur l'accueil pour la découvrir.", 4200);
+  if (neuve || type === "UPDATE") notifierCadeau();
 }
 // le MJ révèle des règles de supplément (souvent tout un chapitre d'un coup : un seul message)
 let revelationsRecues = [], minuteurRevelations = null;
@@ -1562,7 +1628,7 @@ async function ouvrirPaquet(ids) {
           <span class="flotteur">
             <span class="aura"></span><span class="rayons"></span>
             <span class="recto">
-              ${cle ? `<img src="${urlImage(cle, "c")}" alt="" draggable="false">` : `<span class="dos-corvan">${sceau("")}</span>`}
+              ${cle ? `<img src="${urlImage(cle, "t")}" data-grande="${urlImage(cle, "c")}" alt="" draggable="false" decoding="async">` : `<span class="dos-corvan">${sceau("")}</span>`}
               <span class="cadre-cache"><span class="coin c1"></span><span class="coin c2"></span><span class="coin c3"></span><span class="coin c4"></span>${sceau("sigle-cache")}</span>
             </span>
             <span class="gemme"></span>
@@ -1580,6 +1646,8 @@ async function ouvrirPaquet(ids) {
   document.body.appendChild(f);
   document.body.classList.add("carte-ouverte");
   p.f = f;
+  // les cartes cachées montrent une petite image floutée ; la grande se charge en attendant
+  f.querySelectorAll("img[data-grande]").forEach((img) => { const g = new Image(); g.decoding = "async"; g.src = img.dataset.grande; });
   const boutons = [...f.querySelectorAll(".carte-paquet")];
   $(".paquet-son", f).addEventListener("click", (e) => {
     const oui = !sonPaquetActif();
@@ -1604,6 +1672,8 @@ async function ouvrirPaquet(ids) {
     b.classList.add("en-cours");
     const or = etat.main.has(c.id);
     if (!MOUVEMENT_REDUIT && !rapide) { b.classList.add("tremble-paquet"); await attendre(380); b.classList.remove("tremble-paquet"); }
+    const img = b.querySelector("img[data-grande]");
+    if (img) img.src = img.dataset.grande;
     b.classList.add("decouverte");
     sonPaquet(or ? "or" : "argent");
     b.setAttribute("aria-label", `${c.nom} : touche pour la lire en grand`);
@@ -2204,7 +2274,8 @@ function brancherGyroscope(v, incl, doigtPose) {
 
 // Gerbe de braises au moment où la carte se retourne
 function braises(canvas, scene) {
-  const dpr = Math.min(1.5, devicePixelRatio || 1);
+  const leger = matchMedia("(max-width: 899px), (pointer: coarse)").matches;
+  const dpr = leger ? 1 : Math.min(1.5, devicePixelRatio || 1);
   canvas.width = innerWidth * dpr;
   canvas.height = innerHeight * dpr;
   canvas.style.width = innerWidth + "px";
@@ -2214,7 +2285,7 @@ function braises(canvas, scene) {
   const r = scene.getBoundingClientRect();
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   // les braises jaillissent des bords de la carte, vers l'extérieur, puis montent
-  const parts = Array.from({ length: 110 }, () => {
+  const parts = Array.from({ length: leger ? 55 : 110 }, () => {
     const s = Math.random() * 2 * (r.width + r.height);
     let x, y;
     if (s < r.width) { x = r.left + s; y = r.top; }
@@ -2259,6 +2330,8 @@ function ouvrirMenu() {
     ${DEMO ? "" : `<div class="champ"><label for="nouveau-mdp">Nouveau mot de passe</label><input id="nouveau-mdp" type="password" autocomplete="new-password" minlength="6"></div>
     <button class="bouton discret" id="changer-mdp">Changer le mot de passe</button>`}
     ${caseReveal()}
+    ${!estMJ() && "Notification" in window ? `<div class="etat-capteur"><span>Notifications du téléphone : <strong>${{ granted: "activées", denied: "refusées" }[Notification.permission] || "désactivées"}</strong></span>
+      ${Notification.permission === "default" ? `<button class="bouton discret" id="activer-notifs">Activer</button>` : ""}</div>` : ""}
     ${TACTILE ? `<div class="etat-capteur"><span>Mouvement du téléphone : <strong>${{ actif: "actif", refuse: "refusé", absent: "aucun signal" }[etat.gyroEtat] || "pas encore testé"}</strong></span>
       ${typeof window.DeviceOrientationEvent?.requestPermission === "function" ? `<button class="bouton discret" id="activer-capteur">Autoriser</button>` : ""}</div>` : ""}
     <button class="bouton" id="sortir">${DEMO ? "Quitter la démonstration" : "Se déconnecter"}</button>
@@ -2269,6 +2342,13 @@ function ouvrirMenu() {
   f.addEventListener("click", (e) => { if (e.target === f) fermer(); });
   $("#annuler", f).addEventListener("click", fermer);
   brancherCaseReveal(f);
+  $("#activer-notifs", f)?.addEventListener("click", async () => {
+    try {
+      const r = await Notification.requestPermission();
+      toast(r === "granted" ? "Ton téléphone te préviendra quand le MJ te confie une carte." : "Notifications refusées : tu peux les autoriser dans les réglages du navigateur.");
+    } catch { toast("Les notifications n'ont pas pu être activées."); }
+    fermer();
+  });
   $("#activer-capteur", f)?.addEventListener("click", () => {
     window.DeviceOrientationEvent.requestPermission()
       .then((r) => { etat.gyro = r === "granted"; etat.gyroEtat = etat.gyro ? "actif" : "refuse"; toast(etat.gyro ? "Les cartes suivront le mouvement du téléphone." : "Autorisation refusée : réglages de Safari › Mouvement et orientation."); fermer(); })
