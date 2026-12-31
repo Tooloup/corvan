@@ -1132,3 +1132,125 @@ button.ligne-case:hover { border-color: var(--or); }
 .paquet.gyro.pret .carte-paquet { transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform 0.12s linear; }
 .paquet.gyro .recto::before { content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; pointer-events: none; mix-blend-mode: soft-light;
   background: radial-gradient(circle at var(--gx, 50%) var(--gy, 35%), rgba(255, 245, 225, 0.9), transparent 55%); opacity: var(--go, 0.25); }
+
+/* =====================================================================
+   Finitions premium : fer forgé, filets dorés, parchemin noirci.
+   Les Contrées Interdites après un siècle de Brume de sang : rien n'est neuf,
+   tout est ouvragé, usé, éclairé à la torche.
+   ===================================================================== */
+:root {
+  --filet-or: linear-gradient(90deg, transparent, rgba(224, 183, 92, 0.55) 20%, rgba(224, 183, 92, 0.55) 80%, transparent);
+  --fer-sombre: linear-gradient(180deg, #2a231e 0%, #1d1815 55%, #17130f 100%);
+  --cadre-or: inset 0 0 0 1px rgba(224, 183, 92, 0.16), inset 0 1px 0 rgba(255, 230, 180, 0.06);
+}
+/* grain du parchemin brûlé et brume de sang qui monte du bas de l'écran */
+body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: 0.5;
+  background:
+    radial-gradient(140% 45% at 50% 108%, rgba(120, 18, 14, 0.22), transparent 70%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .55 0 0 0 0 .45 0 0 0 0 .32 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+/* en-tête : une barre de fer, soulignée d'un filet doré */
+.entete { background: var(--fer-sombre); }
+.entete::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--filet-or); pointer-events: none; }
+.entete::after { background: linear-gradient(rgba(23, 19, 15, 0.9), rgba(23, 19, 15, 0)); }
+.entete h1 { letter-spacing: 0.12em; text-transform: uppercase; font-size: 17px; color: #ecdfc2; text-shadow: 0 1px 0 #000, 0 0 14px rgba(192, 50, 42, 0.25); }
+.entete .sceau { filter: drop-shadow(0 0 6px rgba(192, 50, 42, 0.45)); }
+.entete .qui { border-color: rgba(224, 183, 92, 0.3); background: rgba(0, 0, 0, 0.25); color: var(--parchemin); font-style: italic; }
+
+/* recherche et champs : gravés dans le bois sombre */
+.recherche input, .champ input, select.champ-select {
+  background: linear-gradient(180deg, #15110e, #1d1814); border-color: #3a3028;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 230, 180, 0.04);
+}
+.recherche input::placeholder { color: #7d7465; font-style: italic; }
+.recherche input:focus { border-color: rgba(224, 183, 92, 0.6); outline: none; box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55), 0 0 0 3px rgba(224, 183, 92, 0.12); }
+.bouton-filtres { background: var(--fer-sombre); border-color: #3a3028; box-shadow: var(--cadre-or); }
+
+/* boutons : métal rouge à liseré doré, et pierre sombre pour les discrets */
+.bouton {
+  background: linear-gradient(180deg, #a92720 0%, #8e1b1b 50%, #741414 100%); border-color: #c99a45; color: #fbefd2;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255, 220, 170, 0.35), inset 0 -2px 0 rgba(0, 0, 0, 0.3), 0 3px 10px rgba(0, 0, 0, 0.45);
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+.bouton:hover { background: linear-gradient(180deg, #b52c24 0%, #9a1f1d 50%, #7e1616 100%); filter: brightness(1.05); }
+.bouton:active { transform: translateY(1px); }
+.bouton.discret {
+  background: linear-gradient(180deg, #2e2620, #221c18); border-color: #43382e; color: var(--parchemin);
+  text-shadow: none; box-shadow: inset 0 1px 0 rgba(255, 235, 200, 0.07), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.bouton.discret:hover { border-color: rgba(224, 183, 92, 0.55); background: linear-gradient(180deg, #352c25, #261f1a); }
+
+/* boutons de retour et pastilles de filtre */
+.bouton-selection {
+  background: linear-gradient(180deg, rgba(46, 38, 32, 0.9), rgba(28, 23, 20, 0.9)); border-color: rgba(224, 183, 92, 0.32);
+  color: var(--parchemin); font-family: var(--titre); font-size: 14px; letter-spacing: 0.04em; padding: 6px 15px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.bouton-selection:hover { border-color: rgba(224, 183, 92, 0.7); }
+.puce { background: rgba(20, 16, 13, 0.6); border-color: #3a3028; }
+.puce[aria-pressed="true"] { border-color: rgba(224, 183, 92, 0.75); background: linear-gradient(180deg, rgba(176, 141, 53, 0.22), rgba(176, 141, 53, 0.08)); box-shadow: 0 0 10px rgba(224, 183, 92, 0.12); }
+
+/* titres de section : petites capitales encadrées de filets */
+h2.groupe-titre, h3.groupe-titre { display: flex; align-items: center; gap: 12px; color: #cdbf9f; text-transform: uppercase; letter-spacing: 0.14em; font-size: 14px; font-weight: 700; }
+h2.groupe-titre::after, h3.groupe-titre::after { content: ""; flex: 1; min-width: 24px; height: 1px; background: linear-gradient(90deg, rgba(224, 183, 92, 0.45), transparent); }
+.ligne-groupe h2.groupe-titre, .ligne-groupe h3.groupe-titre { flex: 1; }
+p.groupe-titre { font-style: italic; font-family: var(--texte); letter-spacing: 0; font-size: 15px; }
+.moment-titre { text-transform: uppercase; letter-spacing: 0.1em; }
+
+/* tuiles de catégories : un cadre de fer, coins ouvragés, lueur de braise au survol */
+.tuile-groupe {
+  background: linear-gradient(160deg, #2b231e 0%, #1c1714 60%, #181310 100%); border-color: #3e3329;
+  box-shadow: var(--cadre-or), 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+.tuile-groupe::before, .tuile-groupe::after { content: ""; position: absolute; width: 14px; height: 14px; pointer-events: none; border-color: rgba(224, 183, 92, 0.55); border-style: solid; transition: width 0.25s ease, height 0.25s ease, border-color 0.25s ease; }
+.tuile-groupe::before { top: 5px; left: 5px; border-width: 1px 0 0 1px; border-top-left-radius: 3px; }
+.tuile-groupe::after { bottom: 5px; right: 5px; border-width: 0 1px 1px 0; border-bottom-right-radius: 3px; }
+.tuile-groupe:hover { background: linear-gradient(160deg, #352a23 0%, #221b17 60%, #1b1512 100%); border-color: rgba(224, 183, 92, 0.6); box-shadow: var(--cadre-or), 0 0 22px rgba(192, 50, 42, 0.18), 0 8px 22px rgba(0, 0, 0, 0.5); }
+.tuile-groupe:hover::before, .tuile-groupe:hover::after { width: 22px; height: 22px; border-color: var(--or-clair); }
+.tuile-texte strong { color: #efe2c4; letter-spacing: 0.05em; text-shadow: 0 1px 0 #000; }
+.tuiles-groupes.compactes .tuile-groupe::before, .tuiles-groupes.compactes .tuile-groupe::after { width: 9px; height: 9px; }
+
+/* cartes de la grille : posées sur la table, elles se soulèvent sous le doigt */
+.vignette .cadre { transition: transform 0.2s ease; }
+@media (hover: hover) { .vignette:hover .cadre { transform: translateY(-4px); } .vignette:hover .nom { color: var(--parchemin); } }
+.vignette:active .cadre { transform: scale(0.98); }
+.vignette .nom { font-family: var(--texte); letter-spacing: 0.01em; }
+
+/* boutons de règles : un signet de cuir */
+.bouton-regle { background: linear-gradient(90deg, #2b231e, #1d1815 70%); border-color: #3e3329; box-shadow: var(--cadre-or), 0 3px 10px rgba(0, 0, 0, 0.35); }
+
+/* barre de navigation : fer sombre, filet doré, l'onglet actif s'allume comme une braise */
+.nav { background: linear-gradient(0deg, #14100d, #1e1915); border-top-color: transparent; }
+.nav::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--filet-or); pointer-events: none; }
+.nav button[aria-current="page"] { color: #f3e6cc; }
+.nav button[aria-current="page"] svg { color: var(--or-clair); filter: drop-shadow(0 0 6px rgba(224, 160, 70, 0.55)); }
+.nav button[aria-current="page"]::before { background: linear-gradient(90deg, transparent, var(--sang-vif), transparent); height: 2px; box-shadow: 0 0 10px rgba(192, 50, 42, 0.8); }
+.nav button[aria-current="page"]::after { content: ""; position: absolute; left: 50%; top: -4px; width: 7px; height: 7px; margin-left: -3.5px; rotate: 45deg; background: linear-gradient(135deg, #fff1bf, #e0a93a 45%, #8a5a12); box-shadow: 0 0 8px rgba(240, 175, 70, 0.8); }
+@media (min-width: 900px) {
+  .nav { background: linear-gradient(90deg, #14100d, #1e1915); border-right-color: transparent; }
+  .nav::before { left: auto; right: 0; top: 0; bottom: 0; width: 1px; height: auto; background: linear-gradient(180deg, transparent, rgba(224, 183, 92, 0.5) 20%, rgba(224, 183, 92, 0.5) 80%, transparent); }
+  .nav button[aria-current="page"]::before { background: linear-gradient(180deg, transparent, var(--sang-vif), transparent); width: 2px; }
+  .nav button[aria-current="page"]::after { left: auto; right: -4px; top: 50%; margin: -3.5px 0 0; }
+}
+
+/* feuilles (menus, choix) : un panneau de cuir noirci, ourlé d'or */
+.feuille { background: rgba(8, 5, 4, 0.72); }
+.feuille > div { background: linear-gradient(180deg, #2a221d, #1c1714 40%); border-top: 0; position: relative;
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(224, 183, 92, 0.45); }
+.feuille > div::before { content: ""; position: absolute; top: 8px; left: 50%; width: 42px; height: 4px; margin-left: -21px; border-radius: 4px; background: rgba(224, 183, 92, 0.25); }
+.feuille h2 { letter-spacing: 0.08em; text-transform: uppercase; font-size: 16px; color: #efe2c4; padding-top: 6px; }
+.encart { background: linear-gradient(180deg, #251f1a, #1d1815); border-color: #3a3028; box-shadow: var(--cadre-or); }
+.encart h3 { text-transform: uppercase; letter-spacing: 0.1em; font-size: 14px; color: #e3d4b2; }
+
+/* messages */
+.toast { background: linear-gradient(180deg, #2b221d, #1c1714); border-color: rgba(224, 183, 92, 0.45); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 230, 180, 0.08); font-style: italic; }
+
+/* écran de connexion */
+.connexion h1 { letter-spacing: 0.14em; text-transform: uppercase; text-shadow: 0 2px 0 #000, 0 0 22px rgba(192, 50, 42, 0.35); }
+.connexion .sceau { filter: drop-shadow(0 0 16px rgba(192, 50, 42, 0.55)); }
+
+@media (prefers-reduced-motion: reduce) { .vignette .cadre, .tuile-groupe::before, .tuile-groupe::after { transition: none; } }
+@media (max-width: 599px) { h2.groupe-titre, h3.groupe-titre { letter-spacing: 0.08em; font-size: 13px; } }
