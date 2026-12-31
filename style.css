@@ -926,3 +926,18 @@ button.ligne-case:hover { border-color: var(--or); }
 .tuiles-groupes.compactes .tuile-pile .dos-corvan { width: 38px; height: 54px; }
 .tuiles-groupes.compactes .tuile-pile img { max-width: 38px; }
 .tuiles-groupes.compactes .pastille { top: 4px; right: 4px; }
+
+/* ---------- Règles : un bouton par règle ---------- */
+.boutons-regles { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 6px 0 18px; }
+@media (min-width: 700px) { .boutons-regles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .boutons-regles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.bouton-regle { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; padding: 10px 14px; border-radius: 8px;
+  border: 1px solid var(--tourbe-3); border-left: 3px solid var(--sang-vif); background: linear-gradient(180deg, rgba(42, 34, 29, 0.9), rgba(26, 21, 18, 0.9));
+  color: var(--parchemin); font: 600 17px/1.25 var(--titre); text-align: left; cursor: pointer; }
+.bouton-regle:hover, .bouton-regle:focus-visible { border-color: var(--or); border-left-color: var(--or); }
+.bouton-regle small { flex: none; color: var(--cendre); font: italic 400 14px var(--texte, inherit); }
+.bouton-regle.apercue { opacity: 0.6; }
+.bouton-regle.nouvelle { border-left-color: var(--or-clair); }
+.bouton-regle.cachee { border-style: dashed; border-left-style: solid; }
+.bouton-regle[aria-pressed="true"] { border-color: var(--or-clair); background: rgba(176, 141, 53, 0.2); }
+.bouton-regle.hors-selection { opacity: 0.4; }

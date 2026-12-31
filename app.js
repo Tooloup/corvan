@@ -1067,7 +1067,17 @@ matchMedia("(max-width: 899px)").addEventListener?.("change", () => { if (etat.p
 const PAGE_UNIQUE = new Set(["Actions de combat"]);
 const surTelephone = () => matchMedia("(max-width: 899px)").matches;
 const pageUnique = (g, subs) => PAGE_UNIQUE.has(g) && subs.length > 1 && surTelephone();
-const grille = (cs) => `<div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`;
+// les règles se lisent par leur titre : un bouton par règle, qui ouvre la carte
+const estRegle = (c) => (c.sous_onglet || "").startsWith("Règles · ");
+function boutonsRegles(cs) {
+  return `<div class="boutons-regles">${cs.map((c) => {
+    const vue = estApercue(c), cachee = estMJ() && estCachee(c), nouvelle = estNouvelle(c);
+    return `<button class="bouton-regle${vue ? " apercue" : ""}${cachee ? " cachee" : ""}${nouvelle ? " nouvelle" : ""}" data-carte="${c.id}"${cachee ? ' title="Supplément : pas encore révélée aux joueurs"' : ""}>
+      <span>${nouvelle && c.dos_commun ? "Règle non révélée" : echap(c.nom)}</span>${cachee ? `<small>Cachée</small>` : vue ? `<small>Vue</small>` : ""}</button>`;
+  }).join("")}</div>`;
+}
+const grille = (cs) => (cs.length && cs.every(estRegle) ? boutonsRegles(cs)
+  : `<div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`);
 function afficherGroupes(groupes, { titreNiveau = "h2" } = {}) {
   if (etat.recherche.trim()) {
     return groupes.map(([g, cs]) => `${groupes.length > 1 ? `<${titreNiveau} class="groupe-titre">${echap(g.replace(/^Règles · /, "Règles : "))}</${titreNiveau}>` : ""}${grille(cs)}`).join("");
@@ -2172,7 +2182,7 @@ function rendreCatalogue(zone) {
   const sousTitre = cartes !== liste ? `<div class="ligne-groupe"><button class="bouton-selection" id="retour-sous-mj">← ${echap(libelleGroupe(f.sous))}</button><h2 class="groupe-titre">${echap(etat.sousMJ.sg)}</h2></div>` : titre;
   zone.innerHTML = `${sousTitre}
     <p class="groupe-titre">${cartes.length} carte${cartes.length > 1 ? "s" : ""}</p>
-    ${cartes.length ? `<div class="grille">${cartes.slice(0, etat.limite).map((c) => vignette(c)).join("")}</div>` : `<p class="vide"><strong>Aucune carte</strong>Change les filtres ou la recherche.</p>`}
+    ${cartes.length ? (cartes.every(estRegle) ? boutonsRegles(cartes.slice(0, etat.limite)) : `<div class="grille">${cartes.slice(0, etat.limite).map((c) => vignette(c)).join("")}</div>`) : `<p class="vide"><strong>Aucune carte</strong>Change les filtres ou la recherche.</p>`}
     ${cartes.length > etat.limite ? `<button class="bouton discret plus" id="plus">Afficher plus (${cartes.length - etat.limite} restantes)</button>` : ""}`;
   brancherVignettes(zone);
   $("#plus", zone)?.addEventListener("click", () => { etat.limite += 300; rendreContenu(); });
