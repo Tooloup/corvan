@@ -130,6 +130,7 @@ addEventListener("popstate", () => {
   if (feuille) { feuille.remove(); return remettre(); }
   if ($(".tiroir")) { fermerTiroir(); return remettre(); }
   if (vueOuverte) { if (!revenirPile(vueOuverte)) fermerCarte(); return remettre(); }
+  if (paquetOuvert) { fermerPaquet(); return remettre(); }
   if (etat.liseuse && !etat.liseuse.fini) { etat.liseuse.fermer(); return remettre(); }
   if (etat.selection) { arreterSelection(); return remettre(); }
   if (enBibliotheque()) { fermerPdfs(); return remettre(); }
@@ -779,7 +780,11 @@ function fermerTiroir() {
   t.classList.remove("ouvert");
   setTimeout(() => t.remove(), MOUVEMENT_REDUIT ? 0 : 260);
 }
-addEventListener("keydown", (e) => { if (e.key === "Escape" && $(".tiroir")) fermerTiroir(); });
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if ($(".tiroir")) fermerTiroir();
+  else if (paquetOuvert && !vueOuverte) fermerPaquet();
+});
 
 // l'en-tête se range quand on descend dans la page et revient dès qu'on remonte
 let dernierY = scrollY;
@@ -1467,10 +1472,140 @@ function rendreMoment(zone) {
 let vueOuverte = null;
 
 const GRAND_ECRAN = "(min-width: 1100px) and (min-height: 600px)";
-// Les cartes confiées par le MJ : la plus ancienne flotte devant, les suivantes attendent en main, derrière.
+// Les cartes confiées par le MJ s'ouvrent comme un paquet : le sceau éclate, les cartes s'envolent
+// et flottent, recto flouté ; on les découvre une à une, puis on touche une carte découverte pour la lire.
 function ouvrirReception(ids) {
   if (!ids.length) return;
-  ouvrirCarte(ids[0], { mode: "drame", annonce: annonceReception(ids, 0), reception: { ids, i: 0 } });
+  ouvrirPaquet(ids);
+}
+let paquetOuvert = null;
+function titrePaquet(cartes) {
+  const n = cartes.length, donnees = cartes.filter((c) => etat.main.has(c.id)).length;
+  if (donnees === n) return n > 1 ? `Le MJ t'a confié ${n} cartes` : "Le MJ t'a confié une carte";
+  if (!donnees) return n > 1 ? `Le MJ te montre ${n} cartes` : "Le MJ te montre une carte";
+  return `Le MJ te réserve ${n} cartes`;
+}
+function dispositionPaquet(n) {
+  // colonnes et taille des cartes pour que tout le paquet tienne à l'écran
+  const l = innerWidth;
+  const large = l >= 900;
+  const cols = n === 1 ? 1 : large ? (n <= 5 ? n : Math.ceil(n / 2)) : n <= 4 ? 2 : 3;
+  const rangs = Math.ceil(n / cols);
+  const ratio = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ratio-carte")) || 0.7;
+  // titre, consigne et boutons (environ 180 px), plus le nom sous chaque rangée de cartes
+  const h = innerHeight - 180 - rangs * 52 - (rangs - 1) * 26;
+  const parLargeur = (Math.min(l, 1400) - 32 - (cols - 1) * 18) / cols;
+  const parHauteur = (h / rangs) * ratio;
+  return { cols, largeur: Math.max(70, Math.min(parLargeur, parHauteur, n === 1 ? 340 : 260)) };
+}
+async function ouvrirPaquet(ids) {
+  fermerPaquet(true);
+  const cartes = ids.map((id) => etat.cartes.get(id)).filter(Boolean);
+  if (!cartes.length) return;
+  const n = cartes.length;
+  const p = { ids: cartes.map((c) => c.id), decouvertes: new Set() };
+  paquetOuvert = p;
+  const f = document.createElement("div");
+  f.className = "paquet";
+  f.setAttribute("role", "dialog");
+  f.setAttribute("aria-modal", "true");
+  f.setAttribute("aria-label", n > 1 ? `${n} cartes à découvrir` : "Une carte à découvrir");
+  const { cols, largeur } = dispositionPaquet(n);
+  f.innerHTML = `
+    <canvas class="braises" aria-hidden="true"></canvas>
+    <p class="paquet-titre">${titrePaquet(cartes)}</p>
+    <div class="paquet-sceau" aria-hidden="true">${sceau()}</div>
+    <div class="paquet-cartes" style="--cols:${cols};--l:${largeur.toFixed(0)}px">
+      ${cartes.map((c, i) => {
+        const cle = vignetteDe(c);
+        const donnee = etat.main.has(c.id);
+        const a = (Math.random() * 6 - 3).toFixed(1);
+        return `<button class="carte-paquet ${donnee ? "donnee" : "montree"}" data-i="${i}" style="--i:${i};--a:${a}deg;--d:${(Math.random() * -3).toFixed(2)}s" aria-label="Carte cachée ${i + 1} sur ${n} : touche pour la découvrir">
+          <span class="flotteur"><span class="aura"></span>
+            <span class="recto">${cle ? `<img src="${urlImage(cle, "c")}" alt="" draggable="false">` : `<span class="dos-corvan">${sceau("")}</span>`}</span>
+            <span class="eclat-paquet"></span>
+          </span>
+          <span class="nom-paquet"><strong>${echap(c.nom)}</strong><small>${donnee ? "Dans ton inventaire" : "Vue, pas obtenue"}</small></span>
+        </button>`;
+      }).join("")}
+    </div>
+    <p class="paquet-indice">${n > 1 ? "Touche une carte pour la découvrir" : "Touche la carte pour la découvrir"}</p>
+    <div class="paquet-actions"><button class="bouton discret" id="paquet-tout">${n > 1 ? "Tout découvrir" : "Découvrir"}</button><button class="bouton" id="paquet-fin" hidden>Terminer</button></div>`;
+  document.body.appendChild(f);
+  document.body.classList.add("carte-ouverte");
+  p.f = f;
+  const boutons = [...f.querySelectorAll(".carte-paquet")];
+  const maj = () => {
+    const toutes = p.decouvertes.size === n;
+    $("#paquet-tout", f).hidden = toutes;
+    $("#paquet-fin", f).hidden = !toutes;
+    $(".paquet-indice", f).textContent = toutes
+      ? (n > 1 ? "Touche une carte pour la lire en grand" : "Touche la carte pour la lire en grand")
+      : n - p.decouvertes.size > 1 ? `Encore ${n - p.decouvertes.size} cartes à découvrir` : "Encore une carte à découvrir";
+    if (toutes) $("#paquet-fin", f).focus({ preventScroll: true });
+  };
+  async function decouvrir(b, rapide = false) {
+    const i = +b.dataset.i, c = cartes[i];
+    if (p.decouvertes.has(i) || b.classList.contains("en-cours")) return;
+    b.classList.add("en-cours");
+    if (!MOUVEMENT_REDUIT && !rapide) { b.classList.add("tremble-paquet"); await attendre(420); b.classList.remove("tremble-paquet"); }
+    b.classList.add("decouverte");
+    b.setAttribute("aria-label", `${c.nom} : touche pour la lire en grand`);
+    if (!MOUVEMENT_REDUIT) {
+      const cv = document.createElement("canvas");
+      cv.className = "braises";
+      f.appendChild(cv);
+      setTimeout(() => braises(cv, b.querySelector(".recto")), 180);
+      setTimeout(() => cv.remove(), 3200);
+    }
+    p.decouvertes.add(i);
+    b.classList.remove("en-cours");
+    if (!etat.vues.has(c.id)) marquerVue(c.id);
+    navigator.vibrate?.(etat.main.has(c.id) ? [20, 40, 30] : 15);
+    maj();
+  }
+  boutons.forEach((b) => b.addEventListener("click", () => {
+    if (!f.classList.contains("pret")) return;
+    const i = +b.dataset.i;
+    if (p.decouvertes.has(i)) ouvrirCarte(cartes[i].id, { mode: "doux", liste: p.ids });
+    else decouvrir(b);
+  }));
+  $("#paquet-tout", f).addEventListener("click", async () => {
+    for (const b of boutons) { if (!paquetOuvert || paquetOuvert !== p) return; if (!p.decouvertes.has(+b.dataset.i)) { decouvrir(b, true); await attendre(MOUVEMENT_REDUIT ? 0 : 230); } }
+  });
+  $("#paquet-fin", f).addEventListener("click", () => fermerPaquet());
+  // le sceau tremble, se brise, et les cartes s'envolent depuis le centre
+  requestAnimationFrame(() => f.classList.add("ouvert"));
+  if (MOUVEMENT_REDUIT) { f.classList.add("eclate", "pret"); return; }
+  await attendre(250);
+  f.classList.add("charge");
+  await attendre(900);
+  if (paquetOuvert !== p) return;
+  // chaque carte part du sceau
+  const centre = f.querySelector(".paquet-sceau").getBoundingClientRect();
+  for (const b of boutons) {
+    const r = b.querySelector(".recto").getBoundingClientRect();
+    b.style.setProperty("--dx", `${(centre.left + centre.width / 2 - (r.left + r.width / 2)).toFixed(0)}px`);
+    b.style.setProperty("--dy", `${(centre.top + centre.height / 2 - (r.top + r.height / 2)).toFixed(0)}px`);
+  }
+  f.classList.add("eclate");
+  braises(f.querySelector("canvas.braises"), f.querySelector(".paquet-sceau"));
+  navigator.vibrate?.(35);
+  await attendre(600 + n * 90);
+  if (paquetOuvert !== p) return;
+  f.classList.add("pret");
+  boutons[0]?.focus({ preventScroll: true });
+}
+function fermerPaquet(immediat = false) {
+  const p = paquetOuvert;
+  if (!p) return;
+  paquetOuvert = null;
+  if (!vueOuverte) document.body.classList.remove("carte-ouverte");
+  if (immediat) { p.f.remove(); return; }
+  p.f.classList.remove("ouvert");
+  setTimeout(() => p.f.remove(), 300);
+  etat.surHub = true;
+  rendre();
 }
 const annonceReception = (ids, i) => {
   const quoi = etat.main.has(ids[i]) ? "Le MJ te confie une carte" : "Le MJ te montre une carte";
@@ -1855,7 +1990,7 @@ function fermerCarte(immediat = false) {
   vueOuverte = null;
   document.removeEventListener("keydown", toucheVue);
   document.body.style.overflow = "";
-  document.body.classList.remove("carte-ouverte");
+  if (!paquetOuvert) document.body.classList.remove("carte-ouverte");
   v.arreterGyro?.();
   document.querySelectorAll(".roue-trace").forEach((svg) => svg.unpauseAnimations?.());
   if (immediat) return v.voile.remove();

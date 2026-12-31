@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Le Corvan — Escarmouches (exemple de jeu)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/cinzel@5/500.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/cinzel@5/700.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/eb-garamond@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/eb-garamond@5/400-italic.css">
+<style>
+:root {
+  --nuit: #141010; --tourbe: #1f1915; --tourbe-2: #2a221d; --tourbe-3: #3d3129;
+  --parchemin: #e6d7b8; --parchemin-2: #b9ab8c; --cendre: #8f8576;
+  --sang: #8e1f18; --sang-vif: #c0322a; --or: #b08d35; --or-clair: #d6b15e; --mousse: #5d6b3a;
+  --titre: "Cinzel", Georgia, serif; --texte: "EB Garamond", Georgia, serif;
+  --carte: clamp(50px, 8.2vw, 92px);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--nuit); color: var(--parchemin); font: 17px/1.4 var(--texte); }
+body { min-height: 100dvh; background: radial-gradient(120% 60% at 50% 0%, #3a1512 0%, var(--nuit) 60%) fixed; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.page { max-width: 1240px; margin: 0 auto; padding: 14px 12px 40px; }
+.titre { display: flex; align-items: center; gap: 10px; }
+.titre svg { width: 30px; height: 30px; color: var(--sang-vif); flex: none; }
+h1 { margin: 0; font: 700 clamp(20px, 3.6vw, 30px)/1.1 var(--titre); letter-spacing: .03em; }
+.recit { margin: 4px 0 12px; max-width: 75ch; color: var(--parchemin-2); font-style: italic; font-size: 16px; }
+.bouton { padding: 9px 16px; border-radius: 6px; border: 1px solid var(--sang-vif); background: var(--sang); color: #f6e9d0; font-family: var(--titre); font-weight: 500; letter-spacing: .04em; }
+.bouton.discret { background: transparent; border-color: var(--tourbe-3); color: var(--parchemin-2); }
+.bouton:disabled { opacity: .4; cursor: default; }
+
+/* ---------- préparation : personnage et classes ---------- */
+.prepa { padding: 14px; border-radius: 10px; border: 1px solid var(--tourbe-3); background: rgba(26,21,18,.9); }
+.prepa h2 { margin: 0 0 6px; font: 700 18px var(--titre); }
+.prepa p { margin: 4px 0 10px; color: var(--parchemin-2); }
+.fiche { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px 14px; }
+.fiche label { display: block; font: 500 13px var(--titre); color: var(--parchemin-2); }
+.fiche input, .fiche select { display: block; width: 100%; min-height: 42px; margin-top: 3px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--tourbe-3); background: #0e0b0a; color: var(--parchemin); font: 17px var(--texte); }
+.fiche :focus-visible { outline: 2px solid var(--or-clair); outline-offset: 1px; }
+.fiche fieldset { grid-column: 1 / -1; margin: 0; padding: 8px 12px 12px; border: 1px solid var(--tourbe-3); border-radius: 8px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 700px) { .fiche fieldset { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.fiche legend { padding: 0 6px; font: 700 14px var(--titre); }
+.apercu, .heros-resume { display: flex; gap: 14px; align-items: center; }
+.apercu { margin-top: 14px; --carte: 92px; }
+.heros-resume { --carte: 76px; margin: 14px 0 4px 6px; }
+.apercu .carte, .heros-resume .carte { cursor: default; }
+.apercu p, .heros-resume p { margin: 2px 0; }
+.heros-resume strong { font: 700 17px var(--titre); }
+.prepa .bas { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.prepa .bas small { color: var(--cendre); }
+
+/* ---------- plateau ---------- */
+.jeu { display: none; }
+.jeu.visible { display: block; }
+.entete-jeu { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px; }
+.manches { display: flex; gap: 14px; align-items: center; font: 500 13px var(--titre); letter-spacing: .06em; color: var(--parchemin-2); }
+.gemmes { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: middle; }
+.gemmes i { width: 13px; height: 13px; rotate: 45deg; border: 1px solid var(--or); background: transparent; }
+.gemmes i.gagnee { background: var(--sang-vif); box-shadow: 0 0 8px rgba(192,50,42,.8); }
+.etape { margin-left: auto; font: 500 14px var(--titre); letter-spacing: .04em; color: var(--or-clair); }
+.plateau { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
+@media (max-width: 960px) { .plateau { grid-template-columns: minmax(0, 1fr); } }
+.table { position: relative; border-radius: 12px; border: 1px solid var(--tourbe-3); overflow: hidden; padding: 8px;
+  background: radial-gradient(70% 40% at 50% 50%, rgba(208,120,40,.12), transparent 70%), linear-gradient(180deg, #1e1512, #16110f 48%, #1b1611 52%, #1e1814); }
+.camp-titre { display: flex; align-items: center; gap: 8px; padding: 4px 6px; font: 700 13px var(--titre); letter-spacing: .08em; }
+.camp-titre .total { margin-left: auto; min-width: 40px; text-align: center; padding: 2px 8px; border-radius: 999px; background: #0e0b0a; border: 1px solid var(--or); color: var(--or-clair); font-size: 16px; }
+.camp-titre .chef { font: italic 400 14px var(--texte); color: var(--parchemin-2); letter-spacing: 0; }
+.ligne { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 6px; align-items: stretch; margin: 5px 0; padding: 4px; border-radius: 8px; border: 1px solid transparent; background: rgba(10,8,7,.4); min-height: calc(var(--carte) * 1.4 + 14px); transition: border-color .2s, background .2s; }
+.ligne.cible-possible { border-color: var(--or); background: rgba(176,141,53,.12); cursor: pointer; }
+.ligne .tete { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 2px; border-right: 1px solid var(--tourbe-3); }
+.ligne .tete .score { font: 700 20px var(--titre); }
+.ligne .tete .nom-ligne { font: 500 10px var(--titre); letter-spacing: .06em; color: var(--cendre); text-align: center; line-height: 1.1; }
+.lieu-pose { width: 64px; padding: 2px 3px; border-radius: 5px; font: 500 10px/1.1 var(--titre); text-align: center; background: linear-gradient(180deg, #4c5a33, #2f3a20); color: #eef0d8; border: 1px solid #7f8d55; }
+.lieu-pose.mauvais { background: linear-gradient(180deg, #5b2620, #33140f); border-color: #9d3b2f; }
+.unites { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 4px 2px; }
+.separe { height: 1px; margin: 8px 6px; background: linear-gradient(90deg, transparent, var(--or), transparent); opacity: .5; }
+
+.carte { position: relative; width: var(--carte); aspect-ratio: 5 / 7; border-radius: 6px; padding: 4px 3px 3px; flex: none;
+  background: linear-gradient(180deg, #efe2c3, #d9c49a); color: #2a1e16; box-shadow: 0 0 0 1.5px #5a4632, 0 0 0 3px #1d1612, 0 6px 10px rgba(0,0,0,.55);
+  display: flex; flex-direction: column; align-items: center; transition: transform .2s ease, filter .3s ease, opacity .3s; user-select: none; }
+.carte.ennemi { background: linear-gradient(180deg, #ead6cc, #c9a596); box-shadow: 0 0 0 1.5px #6b2a22, 0 0 0 3px #1d1210, 0 6px 10px rgba(0,0,0,.55); }
+.carte.arme { background: linear-gradient(180deg, #d9dbd8, #a9ada9); box-shadow: 0 0 0 1.5px #4a4f52, 0 0 0 3px #15181a, 0 6px 10px rgba(0,0,0,.55); }
+.carte.lieu { background: linear-gradient(180deg, #d4dab8, #9fac7d); box-shadow: 0 0 0 1.5px #4c5a33, 0 0 0 3px #1a1f12, 0 6px 10px rgba(0,0,0,.55); }
+.carte.heros { box-shadow: 0 0 0 1.5px var(--or), 0 0 0 3px #2a1e10, 0 0 12px rgba(214,177,94,.45), 0 6px 10px rgba(0,0,0,.55); }
+.carte .nom { font: 700 calc(var(--carte) * .105)/1.05 var(--titre); text-align: center; min-height: 2.15em; display: grid; place-items: center; padding-left: calc(var(--carte) * .14); }
+.carte.arme .nom, .carte.lieu .nom { padding-left: 0; }
+.carte .blason { flex: 1; width: 100%; display: grid; place-items: center; min-height: 0; }
+.carte .blason svg { width: 58%; height: auto; max-height: 100%; color: #6b4a2a; }
+.carte.ennemi .blason svg { color: #7a1a12; }
+.carte.arme .blason svg { color: #2f3437; }
+.carte.lieu .blason svg { color: #34401f; }
+.carte .bas { font-size: calc(var(--carte) * .1); font-style: italic; text-align: center; line-height: 1.05; min-height: 2.1em; }
+.force { position: absolute; top: -7px; left: -7px; width: calc(var(--carte) * .32); height: calc(var(--carte) * .32); min-width: 20px; min-height: 20px; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle at 35% 35%, var(--sang-vif), #5c120e); color: #fff3df; border: 1px solid #e6d3a8; font: 700 calc(var(--carte) * .15) var(--titre); z-index: 2; }
+.cout { position: absolute; top: -7px; right: -7px; width: calc(var(--carte) * .28); height: calc(var(--carte) * .28); min-width: 18px; min-height: 18px; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle at 35% 35%, #9fc3e6, #2d5577); color: #fff; border: 1px solid #dbe9f5; font: 700 calc(var(--carte) * .14) var(--titre); z-index: 2; box-shadow: 0 0 6px rgba(120,170,220,.6); }
+.force.blesse { background: radial-gradient(circle at 35% 35%, #7a6c5c, #2e2620); }
+.force.soigne { animation: soin .6s ease; }
+@keyframes soin { 50% { box-shadow: 0 0 0 5px rgba(120,200,90,.6); } }
+.carte .equipe { position: absolute; right: -6px; bottom: 16%; padding: 1px 4px; border-radius: 4px; background: #2f3437; color: #e8e8e0; border: 1px solid #8a8f8f; font: 500 calc(var(--carte) * .085) var(--titre); max-width: 110%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 2; }
+.carte .mot { position: absolute; left: 50%; bottom: -9px; translate: -50% 0; padding: 0 5px; border-radius: 999px; background: #1d1612; color: var(--parchemin); border: 1px solid var(--tourbe-3); font: 500 9px var(--titre); white-space: nowrap; display: none; }
+.carte.a-terre .mot { display: block; }
+.carte.actif { transform: translateY(-6px) scale(1.08); filter: drop-shadow(0 0 10px rgba(214,177,94,.8)); z-index: 3; }
+.carte.touche { animation: coup .4s ease; }
+@keyframes coup { 0%,100% { translate: 0 0; } 25% { translate: -5px 0; } 50% { translate: 5px 0; } 75% { translate: -2px 0; } }
+.carte.a-terre { transform: rotate(-10deg); }
+.carte.mort { animation: meurt .6s ease forwards; }
+@keyframes meurt { to { opacity: 0; transform: scale(.6) rotate(12deg); filter: grayscale(1); } }
+.carte.cible-possible { box-shadow: 0 0 0 2px var(--or-clair), 0 0 14px rgba(214,177,94,.8); cursor: pointer; }
+.flotte { position: absolute; top: 25%; left: 50%; translate: -50% 0; font: 700 calc(var(--carte) * .3) var(--titre); color: var(--sang-vif); text-shadow: 0 2px 5px #000, 0 0 2px #000; pointer-events: none; animation: monte .9s ease forwards; z-index: 5; white-space: nowrap; }
+.flotte.bon { color: #9fd47a; } .flotte.neutre { color: var(--or-clair); font-size: calc(var(--carte) * .2); }
+@keyframes monte { from { opacity: 0; transform: translateY(8px); } 20% { opacity: 1; } to { opacity: 0; transform: translateY(-30px); } }
+
+/* main du joueur */
+.main-zone { margin-top: 10px; padding: 10px; border-radius: 12px; border: 1px solid var(--tourbe-3); background: rgba(26,21,18,.92); }
+.main-tete { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.main-tete strong { font: 700 15px var(--titre); }
+.mana { display: inline-flex; gap: 4px; }
+.mana i { width: 15px; height: 15px; border-radius: 50%; border: 1px solid #6f8fb0; background: transparent; }
+.mana i.plein { background: radial-gradient(circle at 35% 35%, #9fc3e6, #2d5577); box-shadow: 0 0 6px rgba(120,170,220,.7); }
+.main-tete .aide { color: var(--cendre); font-size: 14px; font-style: italic; }
+.main-tete .bouton { margin-left: auto; }
+@media (max-width: 600px) { .main-tete .bouton { margin-left: 0; width: 100%; } .ligne { grid-template-columns: 56px minmax(0, 1fr); } .lieu-pose { width: 52px; font-size: 9px; } }
+.main { display: flex; gap: 10px; overflow-x: auto; padding: 10px 6px 6px; --carte: clamp(64px, 11vw, 98px); }
+.main .carte { cursor: pointer; }
+.main .carte .nom { padding-left: calc(var(--carte) * .16); padding-right: calc(var(--carte) * .16); }
+.main .carte:hover { transform: translateY(-6px); }
+.main .carte.choisie { transform: translateY(-12px); box-shadow: 0 0 0 2px var(--or-clair), 0 0 16px rgba(214,177,94,.9); }
+.main .carte.grise { opacity: .45; cursor: default; }
+.explication { margin-top: 6px; min-height: 1.4em; color: var(--parchemin-2); font-size: 15px; }
+
+.cote { display: flex; flex-direction: column; gap: 10px; }
+.des { padding: 8px 10px; border-radius: 10px; background: rgba(10,8,7,.7); border: 1px solid var(--tourbe-3); min-height: 64px; }
+.des .rangee { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 14px; color: var(--parchemin-2); }
+.des .rangee + .rangee { margin-top: 4px; }
+.de { width: 21px; height: 21px; border-radius: 4px; display: grid; place-items: center; font: 700 12px var(--titre); animation: roule .3s ease; }
+@keyframes roule { from { transform: rotate(-90deg) scale(.4); opacity: 0; } }
+.de.base { background: #e8dcc0; color: #2a1e16; } .de.arme { background: #2c2a29; color: #e8dcc0; box-shadow: inset 0 0 0 1px #7d7870; } .de.armure { background: #4b5560; color: #eef; }
+.de.six { box-shadow: 0 0 0 2px var(--or-clair), 0 0 8px rgba(214,177,94,.8); }
+.journal { max-height: 430px; overflow: auto; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--tourbe-3); background: rgba(26,21,18,.9); font-size: 15px; }
+.journal h3 { margin: 0 0 4px; font: 700 13px var(--titre); letter-spacing: .1em; color: var(--or-clair); }
+.journal p { margin: 0 0 4px; }
+.journal .sep { margin-top: 8px; font: 500 12px var(--titre); letter-spacing: .1em; color: var(--cendre); }
+.journal .fort { color: #e0705f; } .journal .bon { color: var(--or-clair); }
+.regles { padding: 8px 12px; border-radius: 10px; border: 1px dashed var(--tourbe-3); color: var(--parchemin-2); font-size: 14px; }
+.regles strong { color: var(--parchemin); font-family: var(--titre); font-size: 13px; letter-spacing: .05em; }
+.regles ul { margin: 4px 0 0; padding-left: 18px; }
+
+.bandeau { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(8,6,5,.72); backdrop-filter: blur(2px); padding: 16px; }
+.bandeau[hidden] { display: none; }
+.bandeau .boite { max-width: 560px; width: 100%; padding: 20px; border-radius: 12px; border: 1px solid var(--or); background: linear-gradient(180deg, #2c221b, #15110e); text-align: center; animation: apparait .4s ease; }
+@keyframes apparait { from { opacity: 0; transform: scale(.94); } }
+.bandeau h2 { margin: 0 0 6px; font: 700 24px var(--titre); }
+.bandeau p { margin: 6px 0; color: var(--parchemin-2); }
+.bandeau ul { text-align: left; color: var(--parchemin); }
+.bandeau .bouton { margin-top: 10px; }
+/* ---------- accueil : progression ---------- */
+.son { position: absolute; top: 14px; right: 14px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--tourbe-3); background: rgba(20,16,14,.8); color: var(--parchemin-2); font-size: 14px; }
+.page { position: relative; }
+.accueil { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.accueil[hidden], .prepa[hidden] { display: none; }
+.profil-jeu { grid-column: 1 / -1; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 14px; border-radius: 12px; border: 1px solid var(--or); background: linear-gradient(180deg, rgba(62,48,30,.55), rgba(26,21,18,.95)); }
+.niveau { display: flex; gap: 12px; align-items: center; flex: 1; min-width: 240px; }
+.rond-niveau { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; font: 700 24px var(--titre); color: #2a1e10; background: radial-gradient(circle at 35% 30%, #f3dd9a, var(--or) 60%, #6e5420); box-shadow: 0 0 16px rgba(214,177,94,.5); flex: none; }
+.niveau strong { font: 700 17px var(--titre); }
+.barre-xp { width: min(320px, 60vw); height: 10px; margin: 4px 0 2px; border-radius: 5px; background: #0e0b0a; border: 1px solid var(--tourbe-3); overflow: hidden; }
+.barre-xp span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--sang), var(--or-clair)); transition: width 1.2s cubic-bezier(.2,.8,.2,1); }
+.niveau small { color: var(--cendre); }
+.chiffres { display: flex; gap: 18px; margin: 0; }
+.chiffres dt { font: 500 11px var(--titre); letter-spacing: .1em; color: var(--cendre); }
+.chiffres dd { margin: 0; font: 700 24px var(--titre); text-align: center; }
+.bloc { padding: 14px; border-radius: 12px; border: 1px solid var(--tourbe-3); background: rgba(26,21,18,.92); }
+.bloc h2 { margin: 0 0 4px; font: 700 18px var(--titre); }
+.bloc h2 small { font: 400 14px var(--texte); color: var(--cendre); }
+.bloc .sous { margin: 0 0 10px; color: var(--parchemin-2); font-size: 15px; }
+.boutons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.carte-exp { list-style: none; margin: 6px 0 0; padding: 0; display: flex; gap: 6px; align-items: center; }
+.carte-exp li { flex: 1; text-align: center; padding: 8px 4px; border-radius: 8px; border: 1px solid var(--tourbe-3); font: 500 12px/1.15 var(--titre); color: var(--cendre); position: relative; }
+.carte-exp li b { display: block; font-size: 20px; margin-bottom: 2px; }
+.carte-exp li.faite { border-color: #6f7f48; color: #c9d7a4; background: rgba(93,107,58,.18); }
+.carte-exp li.actuelle { border-color: var(--or); color: var(--parchemin); background: rgba(176,141,53,.15); box-shadow: 0 0 12px rgba(214,177,94,.35); animation: appel 1.8s ease-in-out infinite alternate; }
+.carte-exp li.boss { border-style: double; border-width: 3px; }
+@keyframes appel { to { box-shadow: 0 0 20px rgba(214,177,94,.6); } }
+.volonte { display: inline-flex; gap: 3px; margin-left: 6px; vertical-align: middle; }
+.volonte i { width: 11px; height: 11px; border-radius: 50%; background: var(--sang-vif); box-shadow: 0 0 6px rgba(192,50,42,.7); }
+.volonte i.perdue { background: transparent; box-shadow: inset 0 0 0 1px var(--cendre); }
+.paquet { display: flex; gap: 8px; flex-wrap: wrap; --carte: 54px; }
+.paquet .carte { cursor: default; }
+.hauts-faits { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.hf { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--tourbe-3); font-size: 14px; color: var(--cendre); }
+.hf strong { display: block; font: 700 13px var(--titre); }
+.hf.obtenu { border-color: var(--or); color: var(--parchemin-2); background: rgba(176,141,53,.1); }
+.hf.obtenu strong { color: var(--or-clair); }
+.paliers { margin: 0; padding-left: 18px; color: var(--cendre); font-size: 15px; }
+.paliers li.acquis { color: var(--parchemin); }
+.paliers li.acquis::marker { color: var(--or-clair); }
+.bouton.petit { padding: 4px 10px; font-size: 13px; margin-left: 8px; }
+
+/* ---------- récompenses ---------- */
+.choix-cartes { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin: 12px 0 4px; --carte: clamp(86px, 22vw, 118px); }
+.choix-cartes button { background: none; border: 0; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--parchemin-2); font-size: 13px; }
+.choix-cartes button .carte { transition: transform .2s; }
+.choix-cartes button:hover .carte, .choix-cartes button:focus-visible .carte { transform: translateY(-8px) rotate(-1deg); }
+.choix-cartes .rarete { font: 500 11px var(--titre); letter-spacing: .1em; }
+.carte.rare { box-shadow: 0 0 0 1.5px #5b8fc9, 0 0 0 3px #10202e, 0 0 14px rgba(91,143,201,.6), 0 6px 10px rgba(0,0,0,.55); }
+.carte.epique { box-shadow: 0 0 0 1.5px #b46be0, 0 0 0 3px #211030, 0 0 18px rgba(180,107,224,.75), 0 6px 10px rgba(0,0,0,.55); animation: lueur-ep 2.4s ease-in-out infinite alternate; }
+@keyframes lueur-ep { to { filter: brightness(1.12); } }
+.r-commune { color: var(--parchemin-2); } .r-rare { color: #8fb8e6; } .r-epique { color: #d39cf2; }
+.gain-xp { font: 700 22px var(--titre); color: var(--or-clair); }
+.niveau-sup { margin: 8px 0; padding: 8px; border-radius: 8px; background: rgba(176,141,53,.15); border: 1px solid var(--or); color: var(--parchemin); animation: apparait .5s ease; }
+
+/* ---------- effets ---------- */
+.table.secousse { animation: secousse .35s ease; }
+@keyframes secousse { 20% { transform: translate(-6px, 3px); } 40% { transform: translate(5px, -4px); } 60% { transform: translate(-3px, 2px); } 80% { transform: translate(2px, -1px); } }
+.critique { position: fixed; left: 50%; top: 38%; translate: -50% -50%; z-index: 40; pointer-events: none; font: 700 clamp(28px, 6vw, 56px) var(--titre); letter-spacing: .08em; color: var(--or-clair);
+  text-shadow: 0 0 18px rgba(214,177,94,.8), 0 3px 0 #3a2a10; animation: frappe 0.9s ease forwards; white-space: nowrap; }
+@keyframes frappe { 0% { opacity: 0; transform: scale(2.2); } 15% { opacity: 1; transform: scale(1); } 70% { opacity: 1; } 100% { opacity: 0; transform: scale(.9) translateY(-16px); } }
+.braise { position: fixed; width: 6px; height: 6px; border-radius: 50%; background: radial-gradient(circle, #ffd27a, #e0641c 60%, transparent); pointer-events: none; z-index: 30; animation: braise .9s ease-out forwards; }
+@keyframes braise { to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
+.combo { position: fixed; right: 18px; top: 40%; z-index: 30; font: 700 22px var(--titre); color: var(--or-clair); text-shadow: 0 0 10px rgba(214,177,94,.7); pointer-events: none; opacity: 0; transition: opacity .3s; }
+.combo.visible { opacity: 1; animation: pulse .4s ease; }
+@keyframes pulse { 50% { transform: scale(1.25); } }
+.gemmes i.gagnee { animation: gemme .8s ease; }
+@keyframes gemme { 40% { transform: scale(1.8); box-shadow: 0 0 22px rgba(192,50,42,1); } }
+.total.bouge { animation: pulse .35s ease; }
+.toast-hf { position: fixed; left: 50%; bottom: 20px; translate: -50% 0; z-index: 60; padding: 10px 16px; border-radius: 10px; border: 1px solid var(--or); background: linear-gradient(180deg, #3a2c1a, #1a140f); color: var(--parchemin); box-shadow: 0 8px 24px rgba(0,0,0,.6); animation: toast 3.6s ease forwards; text-align: center; }
+.toast-hf small { display: block; font: 500 11px var(--titre); letter-spacing: .12em; color: var(--or-clair); }
+@keyframes toast { 0% { opacity: 0; transform: translateY(20px); } 10%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="titre">
+    <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" stroke-width="4"/><g stroke="currentColor" stroke-width="6" stroke-linecap="round" fill="none"><path d="M50 60V24M50 60L30 32M50 60L70 32M50 60V80"/></g></svg>
+    <h1>Escarmouches du Corvan</h1>
+  </div>
+  <button class="son" id="son" aria-pressed="true" aria-label="Son">Son : oui</button>
+  <p class="recit">Pose tes PNJ et tes créatures, arme-les, change le terrain avec des lieux : à chaque assaut, le combat se joue tout seul selon les règles des Contrées Interdites. Deux manches gagnantes, du mana comme dans Hearthstone, des lignes comme au Gwynt.</p>
+
+  <section class="accueil" id="accueil">
+    <div class="profil-jeu">
+      <div class="niveau"><span class="rond-niveau" id="niv">1</span><div><strong id="titre-niv">Niveau 1</strong><div class="barre-xp"><span id="xp-barre"></span></div><small id="xp-texte"></small></div></div>
+      <dl class="chiffres"><div><dt>Victoires</dt><dd id="ch-v">0</dd></div><div><dt>Série</dt><dd id="ch-s">0</dd></div><div><dt>Record</dt><dd id="ch-r">0</dd></div></dl>
+    </div>
+    <div class="bloc">
+      <h2>Ton personnage</h2>
+      <div class="heros-resume" id="heros-resume"></div>
+      <div class="boutons"><button class="bouton discret" id="modifier">Mettre à jour sa fiche</button></div>
+    </div>
+    <div class="bloc">
+      <h2>L'expédition</h2>
+      <p class="sous" id="exp-texte"></p>
+      <ol class="carte-exp" id="carte-exp"></ol>
+      <div class="boutons"><button class="bouton" id="continuer"></button><button class="bouton discret" id="abandon" hidden>Nouvelle expédition</button></div>
+    </div>
+    <div class="bloc defi">
+      <h2>Défi du jour</h2>
+      <p class="sous" id="defi-texte"></p>
+      <div class="boutons"><button class="bouton discret" id="defi">Relever le défi</button><button class="bouton discret" id="partager" hidden>Copier mon score</button></div>
+    </div>
+    <div class="bloc"><h2>Ta compagnie</h2><p class="sous">Les cartes de ton paquet pour cette expédition. Chaque victoire t'en fait choisir une nouvelle.</p><div class="paquet" id="paquet"></div></div>
+    <div class="bloc"><h2>Hauts faits <small id="hf-compte"></small></h2><div class="hauts-faits" id="hauts-faits"></div></div>
+    <div class="bloc"><h2>Ce que ton niveau t'apporte</h2><ul class="paliers" id="paliers"></ul></div>
+  </section>
+
+  <section class="prepa" id="prepa" hidden>
+    <h2>Ton personnage de campagne</h2>
+    <p>C'est celui que tu joues à la table, et le seul que tu mènes ici. Recopie sa fiche une fois ; mets-la à jour quand il progresse. Sur le site, elle se remplira toute seule.</p>
+    <form id="fiche" class="fiche" autocomplete="off"></form>
+    <div class="apercu" id="apercu" aria-live="polite"></div>
+    <div class="bas"><button class="bouton" id="enregistrer">Enregistrer</button><button class="bouton discret" id="retour-prepa">Retour</button><small id="resume-fiche"></small></div>
+  </section>
+
+  <section class="jeu" id="jeu">
+    <div class="combo" id="combo" aria-hidden="true"></div>
+    <div class="entete-jeu">
+      <div class="manches">Toi <span class="gemmes" id="gemmes-j"><i></i><i></i></span>&nbsp;&nbsp; <span id="court-e">La meute</span> <span class="gemmes" id="gemmes-e"><i></i><i></i></span></div>
+      <div class="etape" id="etape"></div>
+      <button class="bouton discret petit" id="quitter">Quitter</button>
+    </div>
+    <div class="plateau">
+      <div>
+        <div class="table" id="table">
+          <div class="camp-titre"><span id="nom-e">La meute</span><span class="chef" id="chef-e"></span><span class="total" id="total-e">0</span></div>
+          <div class="ligne" data-camp="e" data-ligne="distance"></div>
+          <div class="ligne" data-camp="e" data-ligne="contact"></div>
+          <div class="separe"></div>
+          <div class="ligne" data-camp="j" data-ligne="contact"></div>
+          <div class="ligne" data-camp="j" data-ligne="distance"></div>
+          <div class="camp-titre"><span>La compagnie</span><span class="chef" id="chef-j"></span><span class="total" id="total-j">0</span></div>
+        </div>
+        <div class="main-zone">
+          <div class="main-tete"><strong>Ta main</strong> <span class="mana" id="mana" aria-label="Cartes jouables"></span><span class="aide" id="aide-mana"></span>
+            <button class="bouton" id="assaut">Lancer l'assaut</button></div>
+          <div class="main" id="main"></div>
+          <div class="explication" id="explication">Touche une carte de ta main.</div>
+        </div>
+      </div>
+      <div class="cote">
+        <div class="des" id="des"><div class="rangee" style="font-style:italic;color:var(--cendre)">Les dés de l'assaut s'afficheront ici.</div></div>
+        <div class="journal" id="journal"><h3>Récit</h3></div>
+        <div class="regles"><strong>Déroulement</strong><ul>
+          <li>Deux manches gagnantes. 8 cartes en main au départ, 2 de plus à chaque nouvelle manche.</li>
+          <li>Chaque manche compte au plus 5 assauts. Avant chacun, tu as autant de mana que son numéro : 1, puis 2… jusqu'à 5. Chaque carte a un coût (rond bleu) : les plus fortes coûtent le plus. Le mana non dépensé est perdu.</li>
+          <li>La manche s'arrête plus tôt si un camp n'a plus personne sur la table ni de carte en main.</li>
+          <li>À chaque assaut, toutes les cartes posées combattent seules : dés d'attribut et d'arme, un 6 = un succès, l'armure arrête un dégât par 6.</li>
+          <li>Fin de manche : le camp avec le plus de Force restante sur la table gagne. Puis la table se vide.</li>
+          <li>Garder des cartes pour plus tard est une vraie stratégie.</li>
+        </ul></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="bandeau" id="bandeau" hidden><div class="boite" id="bandeau-boite"></div></div>
+
+<script>
+"use strict";
+// ======================================================================
+//  Données : cartes, lieux, classes
+// ======================================================================
+const ICONES = {
+  epee: '<path d="M20 4l3 3v20l-3 3-3-3V7z"/><path d="M12 28h16M20 30v6"/>',
+  hache: '<path d="M20 4v32"/><path d="M20 7c8 0 12 4 12 10s-4 9-12 9"/><path d="M20 9c-5 1-8 4-8 8s3 7 8 7"/>',
+  arc: '<path d="M10 6c14 6 14 22 0 28"/><path d="M10 6v28"/><path d="M6 20h26M28 16l4 4-4 4"/>',
+  lance: '<path d="M8 32L30 10"/><path d="M26 8l6-2-2 6z"/>',
+  bouclier: '<path d="M20 5l13 5v9c0 8-6 13-13 16C13 32 7 27 7 19v-9z"/>',
+  marteau: '<rect x="10" y="6" width="20" height="10" rx="2"/><path d="M20 16v20"/>',
+  loup: '<path d="M8 8l6 6h12l6-6v12l-4 8-8 6-8-6-4-8z"/><path d="M15 20l2 2M25 20l-2 2M18 28h4"/>',
+  chef: '<path d="M6 6l7 7h14l7-7v14l-5 9-9 6-9-6-5-9z"/><path d="M14 20l3 2M26 20l-3 2M17 28h6"/><path d="M14 4l3 4 3-4 3 4 3-4"/>',
+  orque: '<circle cx="20" cy="18" r="11"/><path d="M14 24l2 4M26 24l-2 4M15 15h3M22 15h3"/>',
+  gobelin: '<path d="M6 12l8 4M34 12l-8 4"/><circle cx="20" cy="20" r="9"/><path d="M16 19h2M22 19h2M17 25h6"/>',
+  personne: '<circle cx="20" cy="11" r="6"/><path d="M9 35c0-8 5-13 11-13s11 5 11 13"/>',
+  ours: '<circle cx="11" cy="10" r="4"/><circle cx="29" cy="10" r="4"/><circle cx="20" cy="21" r="12"/><path d="M16 22h1M23 22h1M18 27h4"/>',
+  chien: '<path d="M10 10l5 5h10l5-5v10l-3 8-7 5-7-5-3-8z"/><path d="M17 21h1M22 21h1"/>',
+  arbre: '<path d="M20 4l10 14H24l8 10H8l8-10h-6z"/><path d="M20 28v8"/>',
+  colline: '<path d="M2 32l12-14 7 8 6-6 11 12z"/>',
+  ruine: '<path d="M8 34V14h6v6h4V10h6v24"/><path d="M28 34V22h5v12"/>',
+  feu: '<path d="M20 4c4 7 10 10 10 18a10 10 0 01-20 0c0-5 3-8 5-11 1 4 3 5 5 6-1-5-1-9 0-13z"/>',
+  marais: '<path d="M4 26c4-3 8 3 12 0s8 3 12 0 6 2 8 0"/><path d="M4 32c4-3 8 3 12 0s8 3 12 0 6 2 8 0"/><path d="M14 22V10M14 12l-3-3M24 22V8"/>',
+  brume: '<path d="M4 14c6-4 12 4 18 0s10 2 14 0"/><path d="M4 22c6-4 12 4 18 0s10 2 14 0"/><path d="M4 30c6-4 12 4 18 0s10 2 14 0"/>',
+  pj: '<circle cx="20" cy="10" r="6"/><path d="M8 36c0-9 5-15 12-15s12 6 12 15"/><path d="M14 4l6-3 6 3"/>',
+};
+const ico = (k) => `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONES[k]}</svg>`;
+
+// unités : force (points de vie et score), des (dés d'attaque), degats, armure, ligne (contact / distance)
+const U = (o) => ({ type: "unite", armure: 0, degats: 1, ...o });
+const A = (o) => ({ type: "arme", ...o });
+const L = (o) => ({ type: "lieu", ...o });
+const PAQUET_J = [
+  U({ id: "delia", cout: 2, nom: "Délia, fille du forgeron", sorte: "PNJ", icone: "personne", force: 3, des: 4, ligne: "contact" }),
+  U({ id: "merc", cout: 3, nom: "Mercenaire de Belderand", sorte: "PNJ", icone: "personne", force: 4, des: 5, armure: 2, ligne: "contact" }),
+  U({ id: "archere", cout: 3, nom: "Archère elfe", sorte: "PNJ", icone: "personne", force: 3, des: 5, ligne: "distance" }),
+  U({ id: "chasseur", cout: 1, nom: "Vieux trappeur", sorte: "PNJ", icone: "personne", force: 2, des: 4, ligne: "distance" }),
+  U({ id: "pretresse", cout: 2, nom: "Sœur du Corbeau", sorte: "PNJ", icone: "personne", force: 2, des: 3, ligne: "distance", soin: 1, texte: "soigne 1 après l'assaut" }),
+  U({ id: "ours", cout: 5, nom: "Ours dressé", sorte: "Créature", icone: "ours", force: 6, des: 6, degats: 2, armure: 1, ligne: "contact" }),
+  U({ id: "chien1", cout: 1, nom: "Chien de guerre", sorte: "Créature", icone: "chien", force: 2, des: 4, ligne: "contact" }),
+  U({ id: "chien2", cout: 1, nom: "Chien de guerre", sorte: "Créature", icone: "chien", force: 2, des: 4, ligne: "contact" }),
+  A({ id: "hache", cout: 3, nom: "Hache de guerre", icone: "hache", bonus: 2, degats: 1, traits: ["Crochet"], texte: "+2 dés, +1 dégât, renverse" }),
+  A({ id: "arclong", cout: 2, nom: "Arc long", icone: "arc", bonus: 2, degats: 0, distance: true, traits: [], texte: "+2 dés (à distance)" }),
+  A({ id: "lance", cout: 1, nom: "Lance", icone: "lance", bonus: 1, degats: 0, traits: ["Pointu"], texte: "+1 dé, perce 1 armure" }),
+  A({ id: "bouclier", cout: 2, nom: "Bouclier", icone: "bouclier", bonus: 0, degats: 0, armure: 2, traits: ["Parade"], texte: "+2 armure, pare" }),
+  A({ id: "epee", cout: 3, nom: "Épée longue", icone: "epee", bonus: 2, degats: 0, traits: ["Parade"], texte: "+2 dés, pare" }),
+  L({ id: "foret", cout: 2, nom: "Forêt dense", icone: "arbre", effet: { armure: 1, des: -1 }, texte: "+1 armure, −1 dé" }),
+  L({ id: "colline", cout: 2, nom: "Colline", icone: "colline", effet: { des: 2, siDistance: true }, texte: "à distance : +2 dés" }),
+  L({ id: "ruines", cout: 3, nom: "Ruines", icone: "ruine", effet: { armure: 2 }, texte: "+2 armure" }),
+  L({ id: "feu", cout: 2, nom: "Feu de camp", icone: "feu", effet: { soin: 1 }, texte: "soigne 1 après chaque assaut" }),
+  L({ id: "marais", cout: 3, nom: "Marécage", icone: "marais", effet: { des: -2 }, mauvais: true, texte: "−2 dés (à poser chez l'ennemi)" }),
+];
+const PAQUET_E = [
+  U({ id: "chefmeute", cout: 5, nom: "Chef de meute", sorte: "Créature", icone: "chef", force: 5, des: 6, degats: 2, armure: 1, ligne: "contact", loup: true, renverse: true }),
+  U({ id: "loup1", cout: 2, nom: "Loup de la Brume", sorte: "Créature", icone: "loup", force: 4, des: 4, ligne: "contact", loup: true }),
+  U({ id: "loup2", cout: 2, nom: "Loup de la Brume", sorte: "Créature", icone: "loup", force: 4, des: 4, ligne: "contact", loup: true }),
+  U({ id: "loup3", cout: 2, nom: "Loup de la Brume", sorte: "Créature", icone: "loup", force: 4, des: 4, ligne: "contact", loup: true }),
+  U({ id: "loup4", cout: 2, nom: "Loup de la Brume", sorte: "Créature", icone: "loup", force: 4, des: 4, ligne: "contact", loup: true }),
+  U({ id: "orque1", cout: 3, nom: "Orque pillard", sorte: "PNJ", icone: "orque", force: 4, des: 5, armure: 1, ligne: "contact" }),
+  U({ id: "orque2", cout: 3, nom: "Orque pillard", sorte: "PNJ", icone: "orque", force: 4, des: 5, armure: 1, ligne: "contact" }),
+  U({ id: "gob1", cout: 1, nom: "Archer gobelin", sorte: "PNJ", icone: "gobelin", force: 3, des: 4, ligne: "distance" }),
+  U({ id: "gob2", cout: 1, nom: "Archer gobelin", sorte: "PNJ", icone: "gobelin", force: 3, des: 4, ligne: "distance" }),
+  U({ id: "chaman", cout: 2, nom: "Chaman orque", sorte: "PNJ", icone: "orque", force: 3, des: 3, ligne: "distance", soin: 1, texte: "soigne 1 après l'assaut" }),
+  A({ id: "gourdin", cout: 2, nom: "Gourdin clouté", icone: "marteau", bonus: 1, degats: 1, traits: [], texte: "+1 dé, +1 dégât" }),
+  A({ id: "arccourt", cout: 1, nom: "Arc court", icone: "arc", bonus: 1, degats: 0, distance: true, traits: [], texte: "+1 dé" }),
+  L({ id: "brume", cout: 4, nom: "Brume rouge", icone: "brume", effet: { drain: 1 }, mauvais: true, texte: "−1 Force après chaque assaut" }),
+  L({ id: "marais-e", cout: 3, nom: "Marécage", icone: "marais", effet: { des: -2 }, mauvais: true, texte: "−2 dés" }),
+  L({ id: "ruines-e", cout: 3, nom: "Ruines", icone: "ruine", effet: { armure: 2 }, texte: "+2 armure" }),
+];
+
+// les rencontres de l'expédition (la dernière est un boss)
+const PAQUET_ORQUES = [
+  U({ id: "o-chef", cout: 5, nom: "Chef de guerre orque", sorte: "PNJ", icone: "orque", force: 6, des: 6, degats: 2, armure: 1, ligne: "contact", orque: true, renverse: true }),
+  ...[1, 2, 3].map((i) => U({ id: "o-p" + i, cout: 3, nom: "Orque pillard", sorte: "PNJ", icone: "orque", force: 3, des: 5, armure: 1, ligne: "contact", orque: true })),
+  ...[1, 2].map((i) => U({ id: "o-b" + i, cout: 4, nom: "Brute orque", sorte: "PNJ", icone: "orque", force: 4, des: 5, degats: 2, ligne: "contact", orque: true })),
+  ...[1, 2].map((i) => U({ id: "o-a" + i, cout: 2, nom: "Lanceur de javelots", sorte: "PNJ", icone: "orque", force: 3, des: 4, ligne: "distance", orque: true })),
+  U({ id: "o-cham", cout: 2, nom: "Chaman orque", sorte: "PNJ", icone: "orque", force: 3, des: 3, ligne: "distance", soin: 1, texte: "soigne 1 après l'assaut" }),
+  A({ id: "o-g", cout: 2, nom: "Gourdin clouté", icone: "marteau", bonus: 1, degats: 1, traits: [], texte: "+1 dé, +1 dégât" }),
+  A({ id: "o-h", cout: 3, nom: "Hachoir orque", icone: "hache", bonus: 2, degats: 1, traits: ["Crochet"], texte: "+2 dés, +1 dégât, renverse" }),
+  L({ id: "o-r", cout: 3, nom: "Ruines", icone: "ruine", effet: { armure: 2 }, texte: "+2 armure" }),
+  L({ id: "o-c", cout: 3, nom: "Colline", icone: "colline", effet: { des: 2, siDistance: true }, texte: "à distance : +2 dés" }),
+];
+const PAQUET_GOBELINS = [
+  ...[1, 2, 3, 4, 5].map((i) => U({ id: "g-" + i, cout: 1, nom: "Gobelin des marais", sorte: "PNJ", icone: "gobelin", force: 2, des: 4, ligne: "contact", gobelin: true })),
+  ...[1, 2, 3].map((i) => U({ id: "g-a" + i, cout: 1, nom: "Archer gobelin", sorte: "PNJ", icone: "gobelin", force: 2, des: 4, ligne: "distance", gobelin: true })),
+  U({ id: "g-chef", cout: 4, nom: "Roi-crapaud gobelin", sorte: "PNJ", icone: "gobelin", force: 6, des: 5, armure: 1, ligne: "contact", gobelin: true, soin: 1, texte: "soigne 1 après l'assaut" }),
+  U({ id: "g-loup", cout: 3, nom: "Loup monté", sorte: "Créature", icone: "loup", force: 4, des: 5, ligne: "contact", loup: true }),
+  A({ id: "g-s", cout: 1, nom: "Sarbacane", icone: "lance", bonus: 1, degats: 0, distance: true, traits: ["Pointu"], texte: "+1 dé, perce 1 armure" }),
+  A({ id: "g-c", cout: 1, nom: "Coutelas rouillé", icone: "epee", bonus: 1, degats: 0, traits: [], texte: "+1 dé" }),
+  L({ id: "g-m1", cout: 3, nom: "Marécage", icone: "marais", effet: { des: -2 }, mauvais: true, texte: "−2 dés" }),
+  L({ id: "g-m2", cout: 3, nom: "Marécage", icone: "marais", effet: { des: -2 }, mauvais: true, texte: "−2 dés" }),
+  L({ id: "g-b", cout: 4, nom: "Brume rouge", icone: "brume", effet: { drain: 1 }, mauvais: true, texte: "−1 Force après chaque assaut" }),
+];
+const PAQUET_LOUVE = [
+  U({ id: "louve", cout: 5, nom: "La Louve rousse", sorte: "Créature", icone: "chef", force: 10, des: 7, degats: 2, armure: 2, ligne: "contact", loup: true, renverse: true, texte: "boss · renverse" }),
+  ...PAQUET_E.filter((c) => c.id !== "chefmeute").map((c) => ({ ...c, id: "l-" + c.id })),
+  U({ id: "l-chef2", cout: 5, nom: "Chef de meute", sorte: "Créature", icone: "chef", force: 5, des: 6, degats: 2, armure: 1, ligne: "contact", loup: true, renverse: true }),
+  L({ id: "l-brume2", cout: 4, nom: "Brume rouge", icone: "brume", effet: { drain: 1 }, mauvais: true, texte: "−1 Force après chaque assaut" }),
+];
+const RENCONTRES = [
+  { id: "meute", nom: "La meute des Fossés", court: "La meute", chef: "Croc-Gris : les loups +1 dé", bonus: (u) => (u.loup ? { des: 1 } : {}), paquet: PAQUET_E, main: 8, xp: 60, recit: "Des yeux rouges entre les arbres : une meute encercle le bivouac." },
+  { id: "orques", nom: "Les pillards orques", court: "Les orques", chef: "Horlo : les orques +1 Force", bonus: (u) => (u.orque ? { force: 1 } : {}), paquet: PAQUET_ORQUES, main: 8, xp: 80, recit: "Une bande d'Horlo barre le gué et réclame un péage de sang." },
+  { id: "gobelins", nom: "Les gobelins du marais", court: "Les gobelins", chef: "Roi-crapaud : les gobelins +1 Force", bonus: (u) => (u.gobelin ? { force: 1 } : {}), paquet: [...PAQUET_GOBELINS, ...[6, 7, 8].map((i) => U({ id: "g-" + i, cout: 1, nom: "Gobelin des marais", sorte: "PNJ", icone: "gobelin", force: 2, des: 4, ligne: "contact", gobelin: true }))], main: 10, pioche: 3, xp: 100, recit: "Le marais grouille : des dizaines de petites lames sortent de la vase." },
+  { id: "louve", nom: "La Louve rousse", court: "La Louve", boss: true, chef: "La Louve rousse : les loups +1 dé et +1 Force", bonus: (u) => (u.loup ? { des: 1, force: 1 } : {}), paquet: PAQUET_LOUVE, main: 10, pioche: 3, xp: 200, recit: "La mère de toutes les meutes sort de la Brume. Ses yeux brûlent comme des braises." },
+];
+
+// cartes à gagner après une victoire
+const RECOMPENSES = [
+  U({ id: "r-berserk", rarete: "rare", cout: 4, nom: "Berserker nain", sorte: "PNJ", icone: "personne", force: 5, des: 7, ligne: "contact" }),
+  U({ id: "r-guide", rarete: "commune", cout: 1, nom: "Guide halfelin", sorte: "PNJ", icone: "personne", force: 2, des: 3, ligne: "distance", pioche: 1, texte: "posé : pioche 1 carte" }),
+  U({ id: "r-faucon", rarete: "commune", cout: 1, nom: "Faucon de chasse", sorte: "Créature", icone: "arc", force: 1, des: 4, ligne: "distance" }),
+  U({ id: "r-garde", rarete: "commune", cout: 2, nom: "Garde des Fossés", sorte: "PNJ", icone: "personne", force: 3, des: 4, armure: 2, ligne: "contact" }),
+  U({ id: "r-soeur", rarete: "rare", cout: 3, nom: "Sœur guerrière", sorte: "PNJ", icone: "personne", force: 4, des: 5, ligne: "contact", soin: 1, texte: "soigne 1 après l'assaut" }),
+  U({ id: "r-ourscav", rarete: "epique", cout: 5, nom: "Ours des cavernes", sorte: "Créature", icone: "ours", force: 9, des: 7, degats: 2, armure: 2, ligne: "contact" }),
+  U({ id: "r-elfe", rarete: "epique", cout: 4, nom: "Maîtresse archère", sorte: "PNJ", icone: "personne", force: 4, des: 8, ligne: "distance", pioche: 1, texte: "posée : pioche 1 carte" }),
+  A({ id: "r-lame", rarete: "rare", cout: 3, nom: "Lame elfique", icone: "epee", bonus: 3, degats: 1, traits: ["Parade"], texte: "+3 dés, +1 dégât, pare" }),
+  A({ id: "r-arbalete", rarete: "rare", cout: 3, nom: "Arbalète", icone: "arc", bonus: 3, degats: 1, distance: true, traits: ["Pointu"], texte: "+3 dés, +1 dégât, perce" }),
+  A({ id: "r-trancherouille", rarete: "epique", cout: 4, nom: "Trancherouille", icone: "epee", bonus: 4, degats: 2, traits: ["Crochet", "Parade"], texte: "+4 dés, +2 dégâts, renverse, pare" }),
+  A({ id: "r-dague", rarete: "commune", cout: 1, nom: "Dague", icone: "epee", bonus: 1, degats: 1, traits: [], texte: "+1 dé, +1 dégât" }),
+  L({ id: "r-runes", rarete: "epique", cout: 4, nom: "Cercle de runes", icone: "ruine", effet: { drain: 1 }, mauvais: true, texte: "−1 Force après chaque assaut" }),
+  L({ id: "r-autel", rarete: "rare", cout: 3, nom: "Autel du Corbeau", icone: "feu", effet: { soin: 2 }, texte: "soigne 2 après chaque assaut" }),
+  L({ id: "r-gue", rarete: "commune", cout: 2, nom: "Gué boueux", icone: "marais", effet: { des: -1 }, mauvais: true, texte: "−1 dé" }),
+];
+const POIDS_RARETE = { commune: 6, rare: 3, epique: 1 };
+const LIBELLE_RARETE = { commune: "Commune", rare: "Rare", epique: "Épique" };
+
+// niveaux : l'expérience gagnée reste d'une expédition à l'autre
+const PALIERS = [0, 100, 250, 450, 700, 1000, 1400, 1900];
+const BONUS_NIVEAU = [
+  null,
+  null,
+  { texte: "+1 Force pour ton personnage", force: 1 },
+  { texte: "+1 carte en main au début de chaque partie", main: 1 },
+  { texte: "+1 dé pour ton personnage", des: 1 },
+  { texte: "+1 armure pour ton personnage", armure: 1 },
+  { texte: "+1 carte piochée à chaque nouvelle manche", pioche: 1 },
+  { texte: "+1 mana au 5e assaut de chaque manche", mana5: 1 },
+];
+const niveauDe = (xp) => PALIERS.filter((x) => xp >= x).length;
+// date locale (et non UTC) : le défi change bien à minuit
+const jourLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+// le défi du jour ignore les bonus de niveau, pour que les scores soient comparables
+const bonusNiveau = (cle) => defiDuJour ? 0 : BONUS_NIVEAU.slice(0, niveauDe(P.xp) + 1).reduce((n, b) => n + (b?.[cle] || 0), 0);
+
+const HAUTS_FAITS = {
+  premier: { nom: "Premier sang", texte: "Gagner une partie" },
+  renverse: { nom: "Bas les pattes", texte: "Renverser 3 ennemis dans une partie" },
+  sansperte: { nom: "Sans une égratignure", texte: "Gagner une manche sans perdre une carte" },
+  econome: { nom: "Économe", texte: "Gagner une manche en dépensant 6 mana ou moins" },
+  ecrasant: { nom: "Écrasant", texte: "Gagner une manche avec 15 de Force d'écart" },
+  critique: { nom: "Coup de maître", texte: "Réussir une attaque à 4 succès" },
+  serie3: { nom: "Sur sa lancée", texte: "Gagner 3 parties d'affilée" },
+  louve: { nom: "Tueur de la Louve", texte: "Vaincre la Louve rousse" },
+  epique: { nom: "Trésor des Contrées", texte: "Obtenir une carte épique" },
+  defi: { nom: "Relevé", texte: "Gagner un défi du jour" },
+};
+
+// ------------------------------------------------------------------ sauvegarde (dans ce navigateur)
+// sur le site, une sauvegarde par joueur : deux comptes peuvent partager un appareil
+const CLE = (() => { try { const s = (window.CORVAN_PERSONNAGE || (parent !== window && parent.CORVAN_PERSONNAGE) || {}).sauvegarde; return "corvan-escarmouche" + (s ? `-${s}` : ""); } catch { return "corvan-escarmouche"; } })();
+const P = Object.assign({ xp: 0, victoires: 0, serie: 0, record: 0, hf: {}, run: null, defis: {}, son: true }, (() => { try { return JSON.parse(localStorage.getItem(CLE)) || {}; } catch { return {}; } })());
+const sauver = () => { try { localStorage.setItem(CLE, JSON.stringify(P)); } catch { /* stockage indisponible : la partie continue sans sauvegarde */ } };
+const TOUTES = Object.fromEntries([...PAQUET_J, ...RECOMPENSES].map((c) => [c.id, c]));
+
+// classes (professions de Forbidden Lands) : bonus entier en classe principale (rang 2), réduit en seconde classe (rang 1)
+const CLASSES = {
+  guerrier: { nom: "Guerrier", texte: (n) => `+${n} dé${n > 1 ? "s" : ""} à toutes tes unités au contact` },
+  chasseur: { nom: "Chasseur", texte: (n) => `+${n} dé${n > 1 ? "s" : ""} à toutes tes unités à distance` },
+  druide: { nom: "Druide", texte: (n) => `après chaque assaut, soigne 1 Force à ${n === 2 ? "tes 2 unités les plus blessées" : "ton unité la plus blessée"}` },
+  sorcier: { nom: "Sorcier", texte: (n) => `avant ${n === 2 ? "chaque assaut" : "un assaut sur deux"}, un trait de sang inflige 1 dégât à l'ennemi le plus fort` },
+  menestrel: { nom: "Ménestrel", texte: (n) => `tes unités posées gagnent +${n} Force` },
+  voleur: { nom: "Voleur", texte: (n) => `tu pioches ${n} carte${n > 1 ? "s" : ""} de plus au début de chaque manche` },
+  cavalier: { nom: "Cavalier", texte: (n) => `tes unités au contact frappent en premier${n === 2 ? ", ignorent 1 armure et gagnent +1 dé" : ""}` },
+  colporteur: { nom: "Colporteur", texte: (n) => `les armes que tu poses donnent +${n} dé${n > 1 ? "s" : ""} de plus${n === 2 ? " ; tu pioches 1 carte de plus au début de chaque manche" : ""}` },
+};
+const PEUPLES = ["Humain", "Elfe", "Demi-elfe", "Nain", "Halfelin", "Lycan", "Orque", "Gobelin"];
+const FICHE_VIDE = { nom: "", accord: "", peuple: "Humain", profession: "guerrier", seconde: "", force: 4, agilite: 4, esprit: 3, empathie: 3, melee: 1, tir: 1, armure: 1, ligne: "contact" };
+
+// SEUL point d'entrée du personnage. Sur le site, définir window.CORVAN_PERSONNAGE avec les mêmes champs
+// que FICHE_VIDE avant ce script : la saisie à la main disparaît et la fiche de campagne fait foi.
+// Dans le site, le jeu tourne dans un cadre : la fiche est lue sur la page qui l'ouvre.
+// Elle est vérifiée champ par champ, car elle a pu être saisie par quelqu'un d'autre.
+const DU_SITE = (() => {
+  let f = window.CORVAN_PERSONNAGE;
+  try { f = f || (parent !== window && parent.CORVAN_PERSONNAGE); } catch { /* cadre d'une autre origine */ }
+  if (!f) return null;
+  const n = (v, min, max) => Math.min(max, Math.max(min, Math.round(Number(v)) || min));
+  const prof = (k) => (Object.hasOwn(CLASSES, k) ? k : "");
+  return {
+    nom: String(f.nom || "").replace(/[<>&"]/g, "").trim().slice(0, 28) || "Sans-nom", accord: f.accord === "e" ? "e" : "",
+    peuple: PEUPLES.includes(f.peuple) ? f.peuple : "Humain", profession: prof(f.profession) || "guerrier", seconde: prof(f.seconde),
+    force: n(f.force, 1, 6), agilite: n(f.agilite, 1, 6), esprit: n(f.esprit, 1, 6), empathie: n(f.empathie, 1, 6),
+    melee: n(f.melee, 0, 5), tir: n(f.tir, 0, 5), armure: n(f.armure, 0, 2), ligne: f.ligne === "distance" ? "distance" : "contact",
+  };
+})();
+const ficheDuSite = () => DU_SITE;
+const lireFiche = () => ficheDuSite() || P.fiche || null;
+
+// fiche de campagne -> carte de jeu : Force = Force ; dés = 2 + (attribut + compétence) / 2
+function persoDepuisFiche(f) {
+  const total = f.ligne === "contact" ? f.force + f.melee : f.agilite + f.tir;
+  const classes = { [f.profession]: 2 };
+  if (f.seconde && f.seconde !== f.profession) classes[f.seconde] = 1;
+  return { id: "pj", nom: f.nom, e: f.accord, peuple: f.peuple, icone: "pj", force: Math.max(1, f.force), des: 2 + Math.floor(total / 2), ligne: f.ligne, armure: f.armure, classes };
+}
+
+// ======================================================================
+//  État de la partie
+// ======================================================================
+let hasard = Math.random;
+const melanger = (l) => { const t = [...l]; for (let i = t.length - 1; i > 0; i--) { const j = Math.floor(hasard() * (i + 1)); [t[i], t[j]] = [t[j], t[i]]; } return t; };
+const d6 = () => 1 + Math.floor(hasard() * 6);
+const $ = (s, el = document) => el.querySelector(s);
+let perso = persoDepuisFiche(lireFiche() || FICHE_VIDE);
+const majPerso = () => { perso = persoDepuisFiche(lireFiche() || FICHE_VIDE); };
+const ASSAUTS = 5; // au plus 5 phases d'attaque par manche ; mana = numéro de l'assaut (1 à 5)
+let R = RENCONTRES[0]; // rencontre en cours
+let defiDuJour = false;
+const G = { stats: null, mana: 0, manche: 0, assaut: 0, gagnees: { j: 0, e: 0 }, pioche: { j: [], e: [] }, main: { j: [], e: [] }, table: null, joues: 0, choix: null, occupe: false, pjTombe: false, bilans: [] };
+let uid = 0;
+
+const rang = (k) => perso.classes[k] || 0;
+const piocheClasse = () => rang("voleur") + (rang("colporteur") === 2 ? 1 : 0);
+const tableVide = () => ({ j: { contact: [], distance: [] }, e: { contact: [], distance: [] }, lieux: { j: {}, e: {} } });
+
+// ======================================================================
+//  Préparation
+// ======================================================================
+const echapper = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const texteClasses = (p) => Object.entries(p.classes).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<p><b>${CLASSES[k].nom}${v === 1 ? " (seconde)" : ""}</b> : ${CLASSES[k].texte(v)}.</p>`).join("");
+const cartePerso = (p) => carteHTML({ ...p, pj: true, type: "unite", sorte: "Personnage" });
+function rendrePrepa() {
+  const f = { ...FICHE_VIDE, ...(lireFiche() || {}) };
+  const opt = (l, v) => l.map(([k, t]) => `<option value="${k}"${String(k) === String(v) ? " selected" : ""}>${t}</option>`).join("");
+  const profs = Object.entries(CLASSES).map(([k, c]) => [k, c.nom]);
+  const nb = (k, t, min, max) => `<label>${t}<input type="number" inputmode="numeric" name="${k}" min="${min}" max="${max}" value="${f[k]}"></label>`;
+  $("#fiche").innerHTML = `<label>Nom<input name="nom" maxlength="28" placeholder="Nom du personnage" value="${echapper(f.nom)}"></label>
+    <label>Peuple<select name="peuple">${opt(PEUPLES.map((x) => [x, x]), f.peuple)}</select></label>
+    <label>Profession<select name="profession">${opt(profs, f.profession)}</select></label>
+    <label>Seconde profession<select name="seconde">${opt([["", "Aucune"], ...profs], f.seconde)}</select></label>
+    <label>Accord dans le récit<select name="accord">${opt([["", "Masculin"], ["e", "Féminin"]], f.accord)}</select></label>
+    <fieldset><legend>Attributs</legend>${nb("force", "Force", 1, 6)}${nb("agilite", "Agilité", 1, 6)}${nb("esprit", "Esprit", 1, 6)}${nb("empathie", "Empathie", 1, 6)}</fieldset>
+    <fieldset><legend>Au combat</legend>${nb("melee", "Mêlée", 0, 5)}${nb("tir", "Tir", 0, 5)}
+      <label>Armure<select name="armure">${opt([[0, "Aucune"], [1, "Légère"], [2, "Lourde"]], f.armure)}</select></label>
+      <label>Place<select name="ligne">${opt([["contact", "Au contact"], ["distance", "À distance"]], f.ligne)}</select></label></fieldset>`;
+  $("#retour-prepa").hidden = !lireFiche();
+  majApercu();
+}
+function ficheSaisie() {
+  const f = Object.fromEntries(new FormData($("#fiche")));
+  for (const [k, min, max] of [["force", 1, 6], ["agilite", 1, 6], ["esprit", 1, 6], ["empathie", 1, 6], ["melee", 0, 5], ["tir", 0, 5], ["armure", 0, 2]]) f[k] = Math.min(max, Math.max(min, Math.round(+f[k]) || min));
+  f.nom = f.nom.replace(/[<>&"]/g, "").trim();
+  if (f.seconde === f.profession) f.seconde = "";
+  return f;
+}
+function majApercu() {
+  const f = ficheSaisie(), p = persoDepuisFiche(f);
+  $("#apercu").innerHTML = `${cartePerso({ ...p, nom: p.nom || "?" })}<div><p>En jeu : <b>${p.force}</b> Force, <b>${p.des}</b> dés, <b>${p.armure}</b> armure.</p>${texteClasses(p)}</div>`;
+  $("#enregistrer").disabled = !f.nom;
+  $("#resume-fiche").textContent = f.nom ? "" : "Donne d'abord un nom à ton personnage.";
+}
+
+// ======================================================================
+//  Moteur : pose des cartes, assauts, fin de manche
+// ======================================================================
+function poserUnite(camp, carte, ligne) {
+  const u = { ...structuredClone(carte), uid: ++uid, camp, ligne: ligne || carte.ligne, max: carte.force, arme: null, aTerre: false };
+  if (camp === "j" && rang("menestrel") && !u.pj) { u.force += rang("menestrel"); u.max = u.force; }
+  if (camp === "e") { const b = R.bonus(u); if (b.force) { u.force += b.force; u.max = u.force; } if (b.armure) u.armure += b.armure; u.desBonus = b.des || 0; }
+  if (camp === "j" && u.pioche) piocher("j", u.pioche);
+  G.table[camp][u.ligne].push(u);
+  return u;
+}
+const armer = (u, arme) => { u.arme = { ...arme, bonus: arme.bonus + (u.camp === "j" && rang("colporteur") ? rang("colporteur") : 0) }; };
+const unites = (camp) => [...G.table[camp].contact, ...G.table[camp].distance];
+const totalCamp = (camp) => unites(camp).reduce((n, u) => n + u.force, 0);
+const totalLigne = (camp, l) => G.table[camp][l].reduce((n, u) => n + u.force, 0);
+const lieuDe = (u) => G.table.lieux[u.camp][u.ligne];
+
+function desAttaque(u) {
+  let n = u.des + (u.arme?.distance && u.ligne !== "distance" ? 0 : u.arme?.bonus || 0);
+  const lieu = lieuDe(u)?.effet;
+  if (lieu?.des && (!lieu.siDistance || u.ligne === "distance")) n += lieu.des;
+  if (u.camp === "j") { if (u.ligne === "contact") n += rang("guerrier") + (rang("cavalier") === 2 ? 1 : 0); if (u.ligne === "distance") n += rang("chasseur"); }
+  if (u.camp === "e") n += u.desBonus || 0; // le chef adverse
+  return Math.max(1, n);
+}
+const armureDe = (u) => u.armure + (u.arme?.armure || 0) + (lieuDe(u)?.effet?.armure || 0);
+
+// un assaut : chaque carte posée attaque une fois, dans l'ordre d'initiative ; renvoie les événements à animer
+function assaut() {
+  const ev = [];
+  [...unites("j"), ...unites("e")].forEach((u) => nomUid.set(u.uid, u.nom)); // les noms restent connus même après la mort
+  // sorcier : trait de sang avant l'assaut
+  if ((rang("sorcier") === 2 || (rang("sorcier") && G.assaut % 2 === 0)) && unites("e").length) {
+    const c = [...unites("e")].sort((a, b) => b.force - a.force)[0];
+    const n = Math.min(1, c.force); c.force -= n;
+    ev.push({ t: "sort", cible: c.uid, n, force: c.force });
+    if (c.force <= 0) ev.push(retirer(c));
+  }
+  const tous = [...unites("j"), ...unites("e")];
+  for (const u of tous) { u.init = 1 + Math.floor(hasard() * 10); if (u.camp === "j" && rang("cavalier") && u.ligne === "contact") u.init -= 10; u.pare = !!u.arme?.traits?.includes("Parade"); }
+  tous.sort((a, b) => a.init - b.init);
+  for (const u of tous) {
+    if (u.force <= 0) continue;
+    if (u.aTerre) { u.aTerre = false; ev.push({ t: "releve", qui: u.uid }); continue; }
+    const adv = u.camp === "j" ? "e" : "j";
+    const avant = G.table[adv].contact.filter((x) => x.force > 0), arriere = G.table[adv].distance.filter((x) => x.force > 0);
+    if (!avant.length && !arriere.length) break;
+    // au contact : le premier rang adverse d'abord ; à distance : la cible la plus faible, pour l'achever
+    const pool = u.ligne === "contact" ? (avant.length ? avant : arriere) : [...avant, ...arriere];
+    const cible = u.ligne === "contact" ? pool[Math.floor(hasard() * pool.length)] : [...pool].sort((a, b) => a.force - b.force)[0];
+    const des = Array.from({ length: desAttaque(u) }, d6);
+    let succes = des.filter((x) => x === 6).length;
+    let pare = false;
+    if (succes && cible.pare) { cible.pare = false; succes -= 1; pare = true; }
+    const e = { t: "attaque", qui: u.uid, cible: cible.uid, des, succes, pare, camp: u.camp };
+    if (u.camp === "j" && succes >= 4) G.stats.critique = true;
+    ev.push(e);
+    if (!succes) continue;
+    let degats = u.degats + (u.arme?.degats || 0) + succes - 1;
+    const crochet = u.arme?.traits?.includes("Crochet") || u.renverse;
+    if (crochet && succes >= 2 && !cible.aTerre) { cible.aTerre = true; ev.push({ t: "renverse", cible: cible.uid }); if (u.camp === "j") G.stats.renverses++; }
+    let perce = (u.arme?.traits?.includes("Pointu") ? 1 : 0) + (u.camp === "j" && rang("cavalier") === 2 && u.ligne === "contact" ? 1 : 0);
+    const arm = Array.from({ length: Math.max(0, armureDe(cible) - perce) }, d6);
+    const arrete = arm.filter((x) => x === 6).length;
+    const net = Math.max(0, degats - arrete);
+    cible.force = Math.max(0, cible.force - net);
+    ev.push({ t: "degats", cible: cible.uid, arm, arrete, net, force: cible.force });
+    if (cible.force <= 0) ev.push(retirer(cible));
+  }
+  // après l'assaut : lieux (soin, drain), soigneurs, druide
+  for (const camp of ["j", "e"]) {
+    for (const l of ["contact", "distance"]) {
+      const eff = G.table.lieux[camp][l]?.effet;
+      for (const u of G.table[camp][l]) {
+        if (eff?.soin && u.force < u.max) { u.force += 1; ev.push({ t: "soin", cible: u.uid, force: u.force, d: G.table.lieux[camp][l].nom }); }
+        if (eff?.drain && u.force > 1) { u.force -= 1; ev.push({ t: "drain", cible: u.uid, force: u.force, d: G.table.lieux[camp][l].nom }); }
+      }
+    }
+    for (const s of unites(camp).filter((x) => x.soin)) {
+      const b = unites(camp).filter((x) => x.force < x.max).sort((a, b) => (a.force - a.max) - (b.force - b.max))[0];
+      if (b) { b.force += 1; ev.push({ t: "soin", cible: b.uid, force: b.force, d: s.nom }); }
+    }
+  }
+  if (rang("druide")) {
+    unites("j").filter((x) => x.force < x.max).sort((a, b) => (a.force - a.max) - (b.force - b.max)).slice(0, rang("druide"))
+      .forEach((b) => { b.force += 1; ev.push({ t: "soin", cible: b.uid, force: b.force, d: perso.nom }); });
+  }
+  return ev;
+}
+function retirer(u) {
+  const l = G.table[u.camp][u.ligne]; l.splice(l.indexOf(u), 1);
+  if (u.camp === "j") G.stats.pertesManche++; else G.stats.tues++;
+  if (u.pj) G.pjTombe = true;
+  return { t: "mort", qui: u.uid, nom: u.nom, pj: !!u.pj, camp: u.camp };
+}
+
+// ======================================================================
+//  L'adversaire (une petite intelligence de jeu)
+// ======================================================================
+function tourAdverse(budget) {
+  const coups = [];
+  const main = G.main.e;
+  // garder des cartes : en manche 1, l'adversaire en garde au moins 3 pour la suite
+  const reserve = G.manche === 1 ? 2 : G.manche === 2 && G.gagnees.e === 1 ? 1 : 0;
+  let mana = budget;
+  for (let k = 0; k < 8 && main.length > reserve; k++) {
+    const abordable = main.filter((c) => c.cout <= mana);
+    const arme = abordable.find((c) => c.type === "arme" && unites("e").some((u) => !u.arme && (!c.distance || u.ligne === "distance")));
+    const mauvais = abordable.find((c) => c.type === "lieu" && c.mauvais);
+    const bon = abordable.find((c) => c.type === "lieu" && !c.mauvais);
+    const unite = abordable.filter((c) => c.type === "unite").sort((a, b) => b.cout - a.cout || b.force - a.force)[0];
+    let c = null;
+    const ligneForteJ = totalLigne("j", "contact") >= totalLigne("j", "distance") ? "contact" : "distance";
+    if (mauvais && totalLigne("j", ligneForteJ) >= 5 && !G.table.lieux.j[ligneForteJ]) { c = mauvais; G.table.lieux.j[ligneForteJ] = c; coups.push(`pose ${c.nom} sur ta ligne ${ligneForteJ === "contact" ? "au contact" : "à distance"}`); }
+    else if (unite) { c = unite; poserUnite("e", c); coups.push(`pose ${c.nom}`); }
+    else if (arme) { c = arme; const u = unites("e").filter((u) => !u.arme && (!c.distance || u.ligne === "distance")).sort((a, b) => b.force - a.force)[0]; armer(u, c); coups.push(`arme ${u.nom} : ${c.nom}`); }
+    else if (bon && !G.table.lieux.e.contact) { c = bon; G.table.lieux.e.contact = c; coups.push(`pose ${c.nom} sur sa ligne au contact`); }
+    if (!c) break;
+    mana -= c.cout;
+    main.splice(main.indexOf(c), 1);
+  }
+  return coups;
+}
+
+// ======================================================================
+//  Déroulement : manches et assauts
+// ======================================================================
+function piocher(camp, n) { for (let i = 0; i < n && G.pioche[camp].length; i++) G.main[camp].push(G.pioche[camp].shift()); }
+function nouvelleManche() {
+  G.manche += 1; G.assaut = 0; G.table = tableVide(); G.choix = null;
+  G.stats.pertesManche = 0; G.stats.manaManche = 0;
+  if (G.manche === 1) { piocher("j", 8 + piocheClasse() + bonusNiveau("main")); piocher("e", R.main); }
+  else { piocher("j", 2 + piocheClasse() + bonusNiveau("pioche")); piocher("e", R.pioche || 2); }
+  // ton personnage se met en place de lui-même à chaque manche
+  poserUnite("j", { ...perso, force: perso.force + bonusNiveau("force"), des: perso.des + bonusNiveau("des"), armure: perso.armure + bonusNiveau("armure"), pj: true, type: "unite", degats: 1, sorte: "Personnage" });
+  ecrire(`Manche ${G.manche}`, "sep");
+  nouvelAssaut();
+}
+function nouvelAssaut() {
+  G.assaut += 1; G.joues = 0; G.choix = null; G.mana = Math.min(G.assaut, ASSAUTS) + (G.assaut === ASSAUTS ? bonusNiveau("mana5") : 0);
+  son("mana");
+  rendre();
+}
+async function lancerAssaut() {
+  if (G.occupe) return;
+  G.occupe = true; G.choix = null; rendre();
+  const coups = tourAdverse(G.assaut);
+  if (coups.length) ecrire(`${R.court} : ${coups.join(", ")}.`);
+  else ecrire(`${R.court} garde ses cartes.`);
+  rendre();
+  await attendre(700);
+  ecrire(`Assaut ${G.assaut}`, "sep");
+  await animer(assaut());
+  rendre();
+  // la manche ne s'arrête avant le 5e assaut que si un camp n'a plus rien sur la table ni en main
+  const fini = ["j", "e"].some((c) => !unites(c).length && !G.main[c].length);
+  if (G.assaut < ASSAUTS && !fini) { G.occupe = false; nouvelAssaut(); return; }
+  await finManche();
+  G.occupe = false;
+  rendre();
+}
+async function finManche() {
+  const tj = totalCamp("j"), te = totalCamp("e");
+  const gagnant = tj > te ? "j" : te > tj ? "e" : "egal";
+  if (gagnant === "j" || gagnant === "egal") G.gagnees.j++;
+  if (gagnant === "e" || gagnant === "egal") G.gagnees.e++;
+  G.bilans.push({ manche: G.manche, tj, te, gagnant });
+  if (gagnant === "j") {
+    if (!G.stats.pertesManche) gagner("sansperte");
+    if (G.stats.manaManche <= 6) gagner("econome");
+    if (tj - te >= 15) gagner("ecrasant");
+  }
+  son(gagnant === "e" ? "perdu" : "manche");
+  ecrire(gagnant === "j" ? `Manche gagnée, ${tj} contre ${te}.` : gagnant === "e" ? `Manche perdue, ${tj} contre ${te}.` : `Égalité, ${tj} partout : chacun prend la manche.`, gagnant === "e" ? "fort" : "bon");
+  rendre();
+  const fini = G.gagnees.j >= 2 || G.gagnees.e >= 2;
+  if (fini) return finPartie();
+  await bandeau(`<h2>${gagnant === "j" ? "Manche gagnée" : gagnant === "e" ? "Manche perdue" : "Égalité"}</h2>
+    <p>Force restante : la compagnie ${tj}, ${R.court.toLowerCase()} ${te}.</p>
+    <p>La table se vide. Tu pioches ${Math.min(G.pioche.j.length, 2 + piocheClasse() + bonusNiveau("pioche"))} carte(s), l'adversaire ${Math.min(G.pioche.e.length, R.pioche || 2)}. Avant la pioche, tu as encore ${G.main.j.length} carte${G.main.j.length > 1 ? "s" : ""} en main ; ${R.court.toLowerCase()} en a ${G.main.e.length}.</p>`, "Manche suivante");
+  nouvelleManche();
+}
+async function finPartie() {
+  const v = G.gagnees.j > G.gagnees.e, egal = G.gagnees.j === G.gagnees.e;
+  son(v ? "victoire" : "perdu");
+  // expérience : chaque manche gagnée, chaque ennemi abattu, la victoire
+  const xpAvant = P.xp, nivAvant = niveauDe(P.xp);
+  const gain = (v ? R.xp : 15) + 10 * G.bilans.filter((b) => b.gagnant === "j").length + 3 * G.stats.tues;
+  P.xp += gain;
+  if (v) { P.victoires++; P.serie++; P.record = Math.max(P.record, P.serie); gagner("premier"); if (P.serie >= 3) gagner("serie3"); if (R.boss) gagner("louve"); }
+  else if (!egal) P.serie = 0;
+  if (G.stats.renverses >= 3) gagner("renverse");
+  if (G.stats.critique) gagner("critique");
+  const nivApres = niveauDe(P.xp);
+  const montee = nivApres > nivAvant ? `<div class="niveau-sup">Niveau ${nivApres} ! ${BONUS_NIVEAU[nivApres]?.texte || ""}</div>` : "";
+  const chronique = [];
+  if (G.pjTombe) chronique.push(`${perso.nom} est tombé${perso.e} : ${perso.e ? "elle" : "il"} commencera la prochaine séance avec une <strong>blessure critique</strong>.`);
+  if (defiDuJour) {
+    const score = G.bilans.reduce((n, b) => n + (b.tj - b.te), 0) + (v ? 30 : 0);
+    const cle = jourLocal();
+    P.defis[cle] = Math.max(P.defis[cle] ?? -999, score);
+    if (v) gagner("defi");
+    sauver();
+    await bandeau(`<h2>${v ? "Défi réussi" : "Défi perdu"}</h2><p>Score du jour : <strong>${score}</strong> (meilleur : ${P.defis[cle]}).</p>
+      <p class="gain-xp">+${gain} XP</p>${montee}<p>Reviens demain pour un nouveau défi, et compare ton score avec la table.</p>`, "Retour au camp");
+    return retourAccueil();
+  }
+  const run = P.run;
+  if (v) {
+    run.etape++;
+    if (run.etape >= RENCONTRES.length) {
+      sauver();
+      await bandeau(`<h2>Expédition accomplie !</h2><p>La Louve rousse est tombée. La compagnie rentre aux Fossés, couverte de gloire.</p>
+        <p class="gain-xp">+${gain} XP</p>${montee}<ul>${chronique.map((x) => `<li>${x}</li>`).join("")}<li>Trouvaille pour la séance : <strong>Peau de la Louve rousse</strong>.</li></ul>`, "Retour au camp");
+      P.run = null; sauver(); return retourAccueil();
+    }
+    sauver();
+    // récompense : une carte à choisir parmi trois
+    const choix = tirerRecompenses(3);
+    const prise = await choisirCarte(`<h2>Victoire !</h2><p>Victoire contre ${R.nom.charAt(0).toLowerCase() + R.nom.slice(1)}${G.bilans.length === 2 ? ", en deux manches" : ""}. Série : ${P.serie}.</p><p class="gain-xp">+${gain} XP</p>${montee}
+      ${chronique.length ? `<ul>${chronique.map((x) => `<li>${x}</li>`).join("")}</ul>` : ""}<p>Choisis une carte pour ta compagnie :</p>`, choix);
+    run.ajouts.push(prise.id);
+    if (prise.rarete === "epique") gagner("epique");
+    sauver();
+    return retourAccueil();
+  }
+  if (!egal) run.volonte--;
+  sauver();
+  const finie = run.volonte <= 0;
+  await bandeau(`<h2>${egal ? "Match nul" : "Défaite"}</h2><p>${egal ? "Personne ne cède : la rencontre est à rejouer." : finie ? "La compagnie n'a plus de Volonté : l'expédition s'achève ici." : `La compagnie recule et panse ses plaies. Il lui reste ${run.volonte} point${run.volonte > 1 ? "s" : ""} de Volonté.`}</p>
+    <p class="gain-xp">+${gain} XP</p>${montee}${chronique.length ? `<ul>${chronique.map((x) => `<li>${x}</li>`).join("")}</ul>` : ""}
+    ${finie ? `<p>Tu as atteint la rencontre ${run.etape + 1} sur ${RENCONTRES.length}. Ton niveau et tes hauts faits restent acquis.</p>` : ""}`, "Retour au camp");
+  if (finie) P.run = null;
+  sauver();
+  retourAccueil();
+}
+function tirerRecompenses(n) {
+  const tas = RECOMPENSES.flatMap((c) => Array(POIDS_RARETE[c.rarete]).fill(c));
+  const pris = new Set();
+  while (pris.size < n) pris.add(tas[Math.floor(Math.random() * tas.length)]);
+  return [...pris];
+}
+function choisirCarte(html, cartes) {
+  return new Promise((ok) => {
+    $("#bandeau-boite").innerHTML = `${html}<div class="choix-cartes">${cartes.map((c, i) => `<button data-i="${i}">${carteHTML(c, { rarete: true })}<span class="rarete r-${c.rarete}">${LIBELLE_RARETE[c.rarete]} · ${c.cout} mana</span></button>`).join("")}</div>`;
+    $("#bandeau").hidden = false;
+    $("#bandeau-boite").querySelectorAll("[data-i]").forEach((b) => b.addEventListener("click", () => { son("gain"); $("#bandeau").hidden = true; ok(cartes[+b.dataset.i]); }));
+    $("#bandeau-boite [data-i]").focus();
+  });
+}
+
+// ======================================================================
+//  Jouer une carte de sa main
+// ======================================================================
+const manaRestant = () => G.mana - G.joues;
+function cliquerMain(i) {
+  if (G.occupe || G.main.j[i].cout > manaRestant()) return;
+  G.choix = G.choix === i ? null : i;
+  rendre();
+}
+function ciblesValides(c) {
+  if (!c) return { lignes: [], unites: [] };
+  if (c.type === "unite") return { lignes: [["j", c.ligne]], unites: [] };
+  if (c.type === "lieu") return { lignes: c.mauvais ? [["e", "contact"], ["e", "distance"], ["j", "contact"], ["j", "distance"]] : [["j", "contact"], ["j", "distance"], ["e", "contact"], ["e", "distance"]], unites: [] };
+  return { lignes: [], unites: unites("j").filter((u) => !u.arme && (!c.distance || u.ligne === "distance")).map((u) => u.uid) };
+}
+function jouer(cible) {
+  const c = G.main.j[G.choix];
+  if (!c) return;
+  if (c.type === "unite") { const u = poserUnite("j", c); ecrire(`Tu poses ${c.nom}${u.force > c.force ? ` (+${u.force - c.force} Force, Ménestrel)` : ""}.`); }
+  else if (c.type === "lieu") { const [camp, l] = cible; G.table.lieux[camp][l] = c; ecrire(`Tu poses ${c.nom} sur ${camp === "j" ? "ta" : "sa"} ligne ${l === "contact" ? "au contact" : "à distance"}.`); }
+  else { const u = unites("j").find((x) => x.uid === cible); armer(u, c); ecrire(`Tu armes ${u.nom} : ${c.nom}.`); }
+  G.main.j.splice(G.choix, 1); G.choix = null; G.joues += c.cout; G.stats.manaManche += c.cout;
+  son("pose");
+  rendre();
+}
+
+// ======================================================================
+//  Affichage
+// ======================================================================
+function carteHTML(c, { enMain = false, i = -1, rarete = false } = {}) {
+  const genre = (c.type === "arme" ? "arme" : c.type === "lieu" ? "lieu" : c.camp === "e" ? "ennemi" : "") + (c.rarete && c.rarete !== "commune" ? " " + c.rarete : "");
+  const bas = c.type === "unite" ? (c.texte || `${c.ligne === "contact" ? "Au contact" : "À distance"} · ${c.des} dés`) : c.texte;
+  const force = c.type === "unite" ? `<span class="force${c.force < (c.max ?? c.force) ? " blesse" : ""}">${c.force}</span>` : "";
+  return `<div class="carte ${genre}${c.pj ? " heros" : ""}${c.aTerre ? " a-terre" : ""}" ${c.uid ? `data-uid="${c.uid}"` : ""} ${enMain ? `data-main="${i}" role="button" tabindex="0"` : ""}
+    title="${c.nom}${c.sorte ? ` (${c.sorte})` : ""} : ${bas}">${force}${enMain || rarete ? `<span class="cout" aria-label="coût ${c.cout}">${c.cout}</span>` : ""}
+    <div class="nom">${c.nom}</div><div class="blason">${ico(c.icone)}</div><div class="bas">${bas}</div>
+    ${c.arme ? `<span class="equipe">${c.arme.nom}</span>` : ""}<span class="mot">À terre</span></div>`;
+}
+function rendre() {
+  const choix = G.choix != null ? G.main.j[G.choix] : null;
+  const cibles = ciblesValides(choix);
+  document.querySelectorAll(".ligne").forEach((el) => {
+    const camp = el.dataset.camp, l = el.dataset.ligne;
+    const lieu = G.table.lieux[camp][l];
+    el.innerHTML = `<div class="tete"><span class="score">${totalLigne(camp, l)}</span><span class="nom-ligne">${l === "contact" ? "Au contact" : "À distance"}</span>
+      ${lieu ? `<span class="lieu-pose${lieu.mauvais ? " mauvais" : ""}" title="${lieu.texte}">${lieu.nom}</span>` : ""}</div>
+      <div class="unites">${G.table[camp][l].map((u) => carteHTML(u)).join("")}</div>`;
+    const ok = cibles.lignes.some(([c, x]) => c === camp && x === l);
+    el.classList.toggle("cible-possible", ok);
+    el.onclick = ok ? () => jouer([camp, l]) : null;
+  });
+  cibles.unites.forEach((id) => { const el = $(`.carte[data-uid="${id}"]`); if (el) { el.classList.add("cible-possible"); el.onclick = (e) => { e.stopPropagation(); jouer(id); }; } });
+  $("#total-j").textContent = totalCamp("j"); $("#total-e").textContent = totalCamp("e");
+  $("#gemmes-j").innerHTML = [0, 1].map((k) => `<i class="${k < G.gagnees.j ? "gagnee" : ""}"></i>`).join("");
+  $("#gemmes-e").innerHTML = [0, 1].map((k) => `<i class="${k < G.gagnees.e ? "gagnee" : ""}"></i>`).join("");
+  $("#etape").textContent = `Manche ${G.manche} · assaut ${G.assaut} sur ${ASSAUTS}`;
+  const reste = manaRestant();
+  $("#mana").innerHTML = Array.from({ length: Math.max(ASSAUTS, G.mana) }, (_, i) => i + 1).map((k) => `<i class="${k <= reste ? "plein" : ""}" style="${k > G.mana ? "opacity:.25" : ""}"></i>`).join("");
+  $("#aide-mana").textContent = G.occupe ? "L'assaut se joue…" : `${reste} mana sur ${G.mana}${reste ? "" : " : plus rien à dépenser cet assaut"}`;
+  $("#main").innerHTML = G.main.j.map((c, i) => carteHTML(c, { enMain: true, i })).join("") || `<span style="color:var(--cendre);font-style:italic">Plus de cartes en main.</span>`;
+  $("#main").querySelectorAll("[data-main]").forEach((el) => {
+    const i = +el.dataset.main;
+    if (i === G.choix) el.classList.add("choisie");
+    if (G.occupe || G.main.j[i].cout > reste) el.classList.add("grise");
+    el.addEventListener("click", () => cliquerMain(i));
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); cliquerMain(i); } });
+  });
+  $("#explication").innerHTML = !choix ? (!G.occupe ? (G.main.j.some((c) => c.cout <= reste) ? "Touche une carte que tu peux payer, ou lance l'assaut pour garder ton mana… il ne se garde pas, mais tes cartes si." : "Lance l'assaut : ton mana remontera au prochain.") : "&nbsp;")
+    : choix.type === "unite" ? `<strong>${choix.nom}</strong> : touche ta ligne ${choix.ligne === "contact" ? "au contact" : "à distance"} pour la poser.`
+    : choix.type === "lieu" ? `<strong>${choix.nom}</strong> (${choix.texte}) : touche une ligne, la tienne ou celle de l'adversaire.`
+    : cibles.unites.length ? `<strong>${choix.nom}</strong> (${choix.texte}) : touche une de tes unités sans arme.` : `<strong>${choix.nom}</strong> : aucune de tes unités ne peut la porter pour l'instant.`;
+  $("#nom-e").textContent = R.nom; $("#court-e").textContent = R.court; $("#chef-e").textContent = `Chef : ${R.chef}`;
+  $("#chef-j").textContent = `${perso.nom} : ${Object.entries(perso.classes).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${CLASSES[k].nom}${v === 1 ? " (seconde)" : ""}`).join(" + ")}`;
+  $("#assaut").disabled = G.occupe;
+}
+
+// animations
+let vitesse = 1;
+const attendre = (ms) => new Promise((ok) => setTimeout(ok, ms / vitesse));
+const carteEl = (uid) => $(`.carte[data-uid="${uid}"]`, $("#table"));
+const nomUid = new Map();
+function flotter(uid, texte, cls = "") { const c = carteEl(uid); if (!c) return; const s = document.createElement("span"); s.className = "flotte " + cls; s.textContent = texte; c.appendChild(s); setTimeout(() => s.remove(), 900); }
+function majForce(uid, f) { const el = carteEl(uid)?.querySelector(".force"); if (el) { el.textContent = f; el.classList.add("blesse"); } }
+const desHTML = (l, cls) => l.map((x) => `<span class="de ${cls}${x === 6 ? " six" : ""}">${x}</span>`).join("");
+function ecrire(html, cls = "") { const p = document.createElement("p"); if (cls) p.className = cls; p.innerHTML = html; $("#journal").appendChild(p); $("#journal").scrollTop = 1e6; }
+function nom(uid) { const u = [...unites("j"), ...unites("e")].find((x) => x.uid === uid); if (u) nomUid.set(uid, u.nom); return nomUid.get(uid) || "?"; }
+function scores() {
+  document.querySelectorAll(".ligne").forEach((el) => { const s = el.querySelector(".score"); if (s) s.textContent = totalLigne(el.dataset.camp, el.dataset.ligne); });
+  for (const c of ["j", "e"]) { const el = $("#total-" + c), v = String(totalCamp(c)); if (el.textContent !== v) { el.textContent = v; el.classList.remove("bouge"); void el.offsetWidth; el.classList.add("bouge"); } }
+}
+// --- sons fabriqués à la volée (aucun fichier)
+let audio = null;
+function son(type) {
+  if (!P.son) return;
+  try {
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    const t = audio.currentTime;
+    const bip = (f, d, v = 0.12, forme = "triangle", glisse = 0, debut = 0) => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = forme; o.frequency.setValueAtTime(f, t + debut); if (glisse) o.frequency.exponentialRampToValueAtTime(glisse, t + debut + d);
+      g.gain.setValueAtTime(v, t + debut); g.gain.exponentialRampToValueAtTime(0.001, t + debut + d);
+      o.connect(g).connect(audio.destination); o.start(t + debut); o.stop(t + debut + d + 0.02);
+    };
+    const bruit = (d, v = 0.2, debut = 0) => {
+      const b = audio.createBuffer(1, audio.sampleRate * d, audio.sampleRate), x = b.getChannelData(0);
+      for (let i = 0; i < x.length; i++) x[i] = (Math.random() * 2 - 1) * (1 - i / x.length) ** 2;
+      const s = audio.createBufferSource(), g = audio.createGain(); s.buffer = b; g.gain.value = v; s.connect(g).connect(audio.destination); s.start(t + debut);
+    };
+    if (type === "des") { bruit(0.05, 0.08); bruit(0.04, 0.06, 0.06); }
+    else if (type === "coup") { bip(120, 0.18, 0.25, "sine", 50); bruit(0.08, 0.15); }
+    else if (type === "critique") { bip(880, 0.3, 0.12, "square", 440); bip(120, 0.3, 0.3, "sine", 40); bruit(0.15, 0.25); }
+    else if (type === "mort") { bip(300, 0.45, 0.12, "sawtooth", 60); }
+    else if (type === "soin") { bip(660, 0.15, 0.06, "sine", 990); }
+    else if (type === "pose") { bip(220, 0.08, 0.1, "triangle", 330); bruit(0.03, 0.05); }
+    else if (type === "mana") { bip(1046, 0.25, 0.05, "sine"); bip(1318, 0.25, 0.04, "sine", 0, 0.06); }
+    else if (type === "manche") { [523, 659, 784].forEach((f, i) => bip(f, 0.3, 0.08, "triangle", 0, i * 0.1)); }
+    else if (type === "victoire") { [523, 659, 784, 1046].forEach((f, i) => bip(f, 0.45, 0.09, "triangle", 0, i * 0.12)); }
+    else if (type === "perdu") { [392, 330, 262].forEach((f, i) => bip(f, 0.4, 0.08, "triangle", 0, i * 0.15)); }
+    else if (type === "gain") { [784, 988, 1318].forEach((f, i) => bip(f, 0.25, 0.07, "sine", 0, i * 0.07)); }
+    else if (type === "hf") { [659, 880, 1174, 1568].forEach((f, i) => bip(f, 0.35, 0.06, "sine", 0, i * 0.08)); }
+  } catch { /* pas de son sur ce navigateur */ }
+}
+function critique(texte) {
+  const el = document.createElement("div"); el.className = "critique"; el.textContent = texte; document.body.appendChild(el);
+  setTimeout(() => el.remove(), 950);
+  const t = $("#table"); t.classList.remove("secousse"); void t.offsetWidth; t.classList.add("secousse");
+}
+function braises(uid) {
+  const c = carteEl(uid); if (!c || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const r = c.getBoundingClientRect();
+  for (let i = 0; i < 14; i++) {
+    const b = document.createElement("span"); b.className = "braise";
+    b.style.left = `${r.left + r.width / 2}px`; b.style.top = `${r.top + r.height / 2}px`;
+    b.style.setProperty("--dx", `${(Math.random() - 0.5) * 140}px`); b.style.setProperty("--dy", `${-Math.random() * 120 - 10}px`);
+    document.body.appendChild(b); setTimeout(() => b.remove(), 950);
+  }
+}
+let combo = 0, comboMinuteur = null;
+function majCombo(camp) {
+  if (camp !== "j") { combo = 0; $("#combo").classList.remove("visible"); return; }
+  combo++;
+  if (combo >= 2) { const el = $("#combo"); el.textContent = `${combo} ennemis abattus !`; el.classList.remove("visible"); void el.offsetWidth; el.classList.add("visible"); }
+  clearTimeout(comboMinuteur); comboMinuteur = setTimeout(() => { combo = 0; $("#combo").classList.remove("visible"); }, 2600 / vitesse);
+}
+function toastHF(h) {
+  const el = document.createElement("div"); el.className = "toast-hf"; el.innerHTML = `<small>Haut fait</small><strong>${h.nom}</strong><br>${h.texte}`;
+  document.body.appendChild(el); setTimeout(() => el.remove(), 3700); son("hf");
+}
+function gagner(cle) { if (P.hf[cle]) return; P.hf[cle] = jourLocal(); sauver(); toastHF(HAUTS_FAITS[cle]); }
+
+async function animer(ev) {
+  [...unites("j"), ...unites("e")].forEach((u) => nomUid.set(u.uid, u.nom));
+  for (const e of ev) {
+    if (e.t === "sort") { flotter(e.cible, `−${e.n}`); majForce(e.cible, e.force); ecrire(`Trait de sang : ${nom(e.cible)} perd ${e.n} Force.`, "bon"); await attendre(700); }
+    else if (e.t === "releve") { carteEl(e.qui)?.classList.remove("a-terre"); ecrire(`${nom(e.qui)} se relève.`); await attendre(400); }
+    else if (e.t === "attaque") {
+      const a = carteEl(e.qui); a?.classList.add("actif"); son("des");
+      $("#des").innerHTML = `<div class="rangee"><strong>${nom(e.qui)}</strong> → ${nom(e.cible)} ${desHTML(e.des, "base")}</div>${e.pare ? `<div class="rangee">${nom(e.cible)} pare un succès</div>` : ""}`;
+      await attendre(650);
+      if (e.succes >= 3) { critique(e.succes >= 4 ? "Coup de maître !" : "Critique !"); son("critique"); }
+      if (!e.succes) { flotter(e.cible, e.pare ? "paré" : "raté", "neutre"); ecrire(`${nom(e.qui)} attaque ${nom(e.cible)} : ${e.pare ? "paré" : "raté"}.`); await attendre(350); }
+      a?.classList.remove("actif");
+    }
+    else if (e.t === "renverse") { carteEl(e.cible)?.classList.add("a-terre"); ecrire(`${nom(e.cible)} : à terre !`, "bon"); await attendre(400); }
+    else if (e.t === "degats") {
+      const c = carteEl(e.cible); c?.classList.remove("touche"); void c?.offsetWidth; c?.classList.add("touche");
+      if (e.arm.length) $("#des").insertAdjacentHTML("beforeend", `<div class="rangee">armure ${desHTML(e.arm, "armure")}</div>`);
+      flotter(e.cible, e.net ? `−${e.net}` : "arrêté", e.net ? "" : "neutre"); majForce(e.cible, e.force); scores();
+      if (e.net) son("coup");
+      ecrire(`${nom(e.cible)} : ${e.net ? `−${e.net} Force` : "l'armure arrête tout"}${e.arrete && e.net ? ` (armure : ${e.arrete} arrêté${e.arrete > 1 ? "s" : ""})` : ""}.`);
+      await attendre(550);
+    }
+    else if (e.t === "mort") { braises(e.qui); son("mort"); majCombo(e.camp === "j" ? "e" : "j"); carteEl(e.qui)?.classList.add("mort"); ecrire(e.pj ? `${e.nom} s'effondre : ${perso.e ? "elle" : "il"} se relèvera, mais blessé${perso.e}.` : `${e.nom} tombe.`, e.camp === "j" ? "fort" : "bon"); await attendre(600); scores(); }
+    else if (e.t === "soin") { const el = carteEl(e.cible)?.querySelector(".force"); if (el) { el.textContent = e.force; el.classList.add("soigne"); } flotter(e.cible, "+1", "bon"); scores(); son("soin"); ecrire(`${e.d} : +1 Force pour ${nom(e.cible)}.`); await attendre(350); }
+    else if (e.t === "drain") { majForce(e.cible, e.force); flotter(e.cible, "−1"); scores(); ecrire(`${e.d} : ${nom(e.cible)} perd 1 Force.`, "fort"); await attendre(300); }
+  }
+}
+function bandeau(html, bouton, annuler = "") {
+  return new Promise((ok) => {
+    $("#bandeau-boite").innerHTML = `${html}<button class="bouton" id="bandeau-ok">${bouton}</button>${annuler ? ` <button class="bouton discret" id="bandeau-non">${annuler}</button>` : ""}`;
+    $("#bandeau").hidden = false; $("#bandeau-ok").focus();
+    $("#bandeau-ok").onclick = () => { $("#bandeau").hidden = true; ok(true); };
+    if (annuler) $("#bandeau-non").onclick = () => { $("#bandeau").hidden = true; ok(false); };
+  });
+}
+
+// ======================================================================
+// ---------------------------------------------------------------- accueil
+function rendreAccueil() {
+  const niv = niveauDe(P.xp), bas = PALIERS[niv - 1], haut = PALIERS[niv];
+  $("#niv").textContent = niv;
+  $("#titre-niv").textContent = `Niveau ${niv}${niv >= PALIERS.length ? " (maximum)" : ""}`;
+  requestAnimationFrame(() => { $("#xp-barre").style.width = haut ? `${Math.round(((P.xp - bas) / (haut - bas)) * 100)}%` : "100%"; });
+  $("#xp-texte").textContent = haut ? `${P.xp - bas} / ${haut - bas} XP avant le niveau ${niv + 1}` : `${P.xp} XP`;
+  $("#ch-v").textContent = P.victoires; $("#ch-s").textContent = P.serie; $("#ch-r").textContent = P.record;
+  const run = P.run;
+  $("#heros-resume").innerHTML = `${cartePerso(perso)}<div><strong>${perso.nom}</strong><p>${perso.peuple}</p>${texteClasses(perso)}</div>`;
+  $("#modifier").hidden = !!ficheDuSite();
+  $("#carte-exp").innerHTML = RENCONTRES.map((r, i) => `<li class="${run && i < run.etape ? "faite" : run && i === run.etape ? "actuelle" : ""}${r.boss ? " boss" : ""}"><b>${run && i < run.etape ? "✓" : i + 1}</b>${r.court}</li>`).join("");
+  $("#exp-texte").innerHTML = run
+    ? `${perso.nom} · prochaine rencontre : <strong>${RENCONTRES[run.etape].nom}</strong>. Volonté <span class="volonte">${[0, 1].map((k) => `<i class="${k < run.volonte ? "" : "perdue"}"></i>`).join("")}</span>`
+    : "Quatre rencontres, de la meute des Fossés jusqu'à la Louve rousse. Chaque victoire t'apporte une carte ; deux défaites et l'expédition s'arrête.";
+  $("#continuer").textContent = run ? `Affronter ${RENCONTRES[run.etape].court.toLowerCase()}` : "Nouvelle expédition";
+  $("#abandon").hidden = !run;
+  const cle = jourLocal(), d = defiDe(cle);
+  $("#defi-texte").innerHTML = `${perso.nom} contre <strong>${d.rencontre.nom}</strong>. Même adversaire et mêmes cartes de départ pour toute la table, chacun avec son personnage et sans les bonus de niveau.${P.defis[cle] != null ? ` Ton meilleur score : <strong>${P.defis[cle]}</strong>.` : ""}`;
+  $("#partager").hidden = P.defis[cle] == null;
+  const deck = run ? deckJoueur() : PAQUET_J;
+  $("#paquet").innerHTML = deck.map((c) => carteHTML(c, { rarete: true })).join("");
+  const n = Object.keys(P.hf).length;
+  $("#hf-compte").textContent = `${n} sur ${Object.keys(HAUTS_FAITS).length}`;
+  $("#hauts-faits").innerHTML = Object.entries(HAUTS_FAITS).map(([k, h]) => `<div class="hf${P.hf[k] ? " obtenu" : ""}"><strong>${h.nom}</strong>${h.texte}</div>`).join("");
+  $("#paliers").innerHTML = BONUS_NIVEAU.map((b, i) => b && `<li class="${niv >= i ? "acquis" : ""}">Niveau ${i} : ${b.texte}</li>`).filter(Boolean).join("");
+  $("#son").textContent = `Son : ${P.son ? "oui" : "non"}`; $("#son").setAttribute("aria-pressed", P.son);
+}
+const deckJoueur = () => [...PAQUET_J, ...(P.run?.ajouts || []).map((id, i) => ({ ...TOUTES[id], id: `${id}-${i}` }))];
+function montrer(ecran) {
+  $("#accueil").hidden = ecran !== "accueil"; $("#prepa").hidden = ecran !== "prepa";
+  $("#jeu").classList.toggle("visible", ecran === "jeu");
+  scrollTo({ top: 0 });
+}
+function retourAccueil() { hasard = Math.random; defiDuJour = false; majPerso(); rendreAccueil(); montrer("accueil"); }
+
+// défi du jour : même graine pour tout le monde ce jour-là
+function hasardGraine(g) { let a = g >>> 0; return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function defiDe(cle) {
+  const g = [...cle].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  const r = hasardGraine(g);
+  return { graine: g, rencontre: RENCONTRES[Math.floor(r() * 3)] };
+}
+
+function lancerPartie(rencontre, deck) {
+  R = rencontre;
+  Object.assign(G, { stats: { tues: 0, renverses: 0, critique: false, pertesManche: 0, manaManche: 0 }, mana: 0, manche: 0, assaut: 0, gagnees: { j: 0, e: 0 }, main: { j: [], e: [] }, table: tableVide(), joues: 0, choix: null, occupe: false, pjTombe: false, bilans: [] });
+  G.pioche.j = melanger(deck); G.pioche.e = melanger(R.paquet);
+  $("#journal").innerHTML = "<h3>Récit</h3>";
+  montrer("jeu");
+  nouvelleManche();
+  bandeau(`<h2>${R.nom}</h2><p style="font-style:italic">${R.recit}</p><p>${R.chef}.</p>
+    <p>Tu as ${G.main.j.length} cartes en main pour toute la partie. Mana : 1 au premier assaut, puis 2… jusqu'à 5. ${perso.nom} est déjà sur la table.</p>`, "Au combat !");
+}
+
+const partir = () => { majPerso(); P.run = { etape: 0, volonte: 2, ajouts: [] }; sauver(); lancerPartie(RENCONTRES[0], deckJoueur()); };
+$("#continuer").addEventListener("click", () => {
+  if (P.run) { majPerso(); lancerPartie(RENCONTRES[P.run.etape], deckJoueur()); } else partir();
+});
+$("#abandon").addEventListener("click", partir);
+$("#modifier").addEventListener("click", () => { rendrePrepa(); montrer("prepa"); });
+$("#retour-prepa").addEventListener("click", retourAccueil);
+$("#fiche").addEventListener("input", majApercu);
+$("#fiche").addEventListener("submit", (e) => { e.preventDefault(); $("#enregistrer").click(); });
+$("#enregistrer").addEventListener("click", () => { const f = ficheSaisie(); if (!f.nom) return; P.fiche = f; sauver(); son("gain"); retourAccueil(); });
+$("#defi").addEventListener("click", () => {
+  const cle = jourLocal(), d = defiDe(cle);
+  defiDuJour = true; majPerso(); hasard = hasardGraine(d.graine);
+  lancerPartie(d.rencontre, PAQUET_J);
+});
+$("#partager").addEventListener("click", async () => {
+  const cle = jourLocal();
+  const texte = `Le Corvan · défi du ${cle.split("-").reverse().join("/")} : ${P.defis[cle]} points. À toi de faire mieux !`;
+  try { await navigator.clipboard.writeText(texte); $("#partager").textContent = "Score copié"; } catch { $("#partager").textContent = texte; }
+});
+$("#quitter").addEventListener("click", async () => {
+  if (G.occupe) return;
+  if (await bandeau(`<h2>Quitter la partie ?</h2><p>${defiDuJour ? "Le défi ne sera pas compté." : "La rencontre sera à rejouer, sans perte de Volonté."}</p>`, "Quitter", "Continuer à jouer")) retourAccueil();
+});
+$("#son").addEventListener("click", () => { P.son = !P.son; sauver(); rendreAccueil(); if (P.son) son("gain"); });
+$("#assaut").addEventListener("click", lancerAssaut);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && G.choix != null) { G.choix = null; rendre(); } });
+rendreAccueil();
+if (!lireFiche()) { rendrePrepa(); montrer("prepa"); }
+window.__G = G; window.__P = P;
+</script>
+</body>
+</html>

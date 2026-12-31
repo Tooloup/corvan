@@ -941,3 +941,68 @@ button.ligne-case:hover { border-color: var(--or); }
 .bouton-regle.cachee { border-style: dashed; border-left-style: solid; }
 .bouton-regle[aria-pressed="true"] { border-color: var(--or-clair); background: rgba(176, 141, 53, 0.2); }
 .bouton-regle.hors-selection { opacity: 0.4; }
+
+/* ---------- Ouverture d'un paquet de cartes confiées par le MJ ---------- */
+.paquet { position: fixed; inset: 0; z-index: 19; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 14px;
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); overflow: hidden auto;
+  background: radial-gradient(ellipse at 50% 45%, rgba(70, 22, 16, 0.97), rgba(12, 7, 6, 0.99) 62%); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); opacity: 0; transition: opacity 0.3s ease; }
+.paquet.ouvert { opacity: 1; }
+.paquet canvas.braises { position: fixed; inset: 0; pointer-events: none; z-index: 4; }
+.paquet-titre { margin: 0; font: 700 clamp(18px, 4.6vw, 26px) var(--titre); letter-spacing: 0.04em; color: var(--parchemin); text-align: center; text-shadow: 0 0 18px rgba(230, 90, 50, 0.6); }
+.paquet-sceau { position: absolute; left: 50%; top: 50%; width: 132px; height: 132px; margin: -66px 0 0 -66px; z-index: 3; pointer-events: none; color: var(--sang-vif);
+  filter: drop-shadow(0 0 18px rgba(230, 70, 40, 0.7)); transition: transform 0.35s cubic-bezier(.3, 1.6, .5, 1), opacity 0.35s ease; transform: scale(0.6); opacity: 0; }
+.paquet-sceau .sceau { width: 100%; height: 100%; }
+.paquet-sceau::after { content: ""; position: absolute; inset: -60%; border-radius: 50%; background: radial-gradient(circle, rgba(255, 225, 170, 0.95), rgba(255, 140, 60, 0.4) 35%, transparent 65%); opacity: 0; transform: scale(0.3); }
+.paquet.ouvert .paquet-sceau { transform: scale(1); opacity: 1; }
+.paquet.charge .paquet-sceau { animation: sceau-charge 0.9s ease-in forwards; }
+.paquet.eclate .paquet-sceau { animation: none; transform: scale(2.4); opacity: 0; transition-duration: 0.45s; }
+.paquet.eclate .paquet-sceau::after { animation: eclair 0.6s ease-out forwards; }
+@keyframes sceau-charge {
+  0% { transform: scale(1) rotate(0); filter: drop-shadow(0 0 18px rgba(230, 70, 40, 0.7)); }
+  20% { transform: scale(1.04) rotate(-4deg); } 40% { transform: scale(1.06) rotate(5deg); }
+  60% { transform: scale(1.1) rotate(-6deg); } 80% { transform: scale(1.14) rotate(7deg); }
+  100% { transform: scale(1.2) rotate(0); filter: drop-shadow(0 0 40px rgba(255, 170, 90, 1)) brightness(1.6); }
+}
+@keyframes eclair { 0% { opacity: 0; transform: scale(0.3); } 25% { opacity: 1; } 100% { opacity: 0; transform: scale(1.6); } }
+
+.paquet-cartes { display: grid; grid-template-columns: repeat(var(--cols), var(--l)); gap: 26px 18px; justify-content: center; position: relative; z-index: 2; }
+.carte-paquet { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; width: var(--l); padding: 0; border: 0; background: none; color: var(--parchemin); font: inherit; cursor: pointer;
+  opacity: 0; transform: translate(var(--dx, 0), var(--dy, 0)) scale(0.15) rotate(-12deg); }
+.paquet.eclate .carte-paquet { opacity: 1; transform: none; transition: transform 0.7s cubic-bezier(.2, 1.35, .45, 1) calc(var(--i) * 90ms), opacity 0.25s ease calc(var(--i) * 90ms); }
+.carte-paquet:focus-visible { outline: none; }
+.carte-paquet:focus-visible .recto { outline: 2px solid var(--or-clair); outline-offset: 4px; }
+.flotteur { position: relative; display: block; width: 100%; animation: flotte-paquet 3.4s ease-in-out var(--d) infinite alternate; }
+@keyframes flotte-paquet { from { transform: translateY(5px) rotate(calc(var(--a) * -1)); } to { transform: translateY(-9px) rotate(var(--a)); } }
+.recto { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: var(--ratio-carte); border-radius: 7px; overflow: hidden; transition: transform 0.25s ease; }
+.recto img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 14px 30px rgba(0, 0, 0, 0.7);
+  filter: blur(9px) brightness(0.5) saturate(0.5); transform: scale(1.06); transition: filter 0.55s ease 0.18s, transform 0.55s ease 0.18s; }
+.recto .dos-corvan { display: grid; place-items: center; width: 100%; height: 100%; color: var(--sang-vif); }
+.recto .dos-corvan svg { width: 50%; }
+
+/* halo : doré pour une carte confiée, argenté pour une carte seulement montrée */
+.aura { position: absolute; inset: -14% -18%; border-radius: 50%; pointer-events: none; z-index: -1; opacity: 0.75;
+  background: radial-gradient(ellipse, var(--halo) 0%, transparent 66%); animation: halo 2.2s ease-in-out infinite alternate; transition: opacity 0.3s; }
+.carte-paquet.donnee { --halo: rgba(240, 175, 70, 0.75); }
+.carte-paquet.montree { --halo: rgba(150, 190, 235, 0.6); }
+@keyframes halo { from { transform: scale(0.94); opacity: 0.55; } to { transform: scale(1.05); opacity: 0.9; } }
+@media (hover: hover) { .carte-paquet:not(.decouverte):hover .recto { transform: translateY(-6px) scale(1.04); } .carte-paquet:not(.decouverte):hover .aura { opacity: 1; animation-duration: 0.8s; } }
+.tremble-paquet .recto { animation: tremble-paquet 0.42s linear; }
+@keyframes tremble-paquet { 0%, 100% { transform: none; } 20% { transform: translateX(-3px) rotate(-2deg) scale(1.03); } 40% { transform: translateX(4px) rotate(2deg) scale(1.06); } 60% { transform: translateX(-4px) rotate(-2deg) scale(1.08); } 80% { transform: translateX(3px) rotate(1deg) scale(1.1); } }
+.decouverte .recto { animation: retourne 0.6s cubic-bezier(.3, .7, .3, 1); }
+@keyframes retourne { 0% { transform: scale(1.1) rotateY(0); } 45% { transform: scale(1.16) rotateY(90deg); } 100% { transform: scale(1) rotateY(0); } }
+.decouverte .recto img { filter: none; transform: none; }
+.decouverte .aura { opacity: 0.35; animation: none; }
+.eclat-paquet { position: absolute; inset: -30%; pointer-events: none; border-radius: 50%; opacity: 0; background: radial-gradient(circle, rgba(255, 240, 210, 0.95), var(--halo) 30%, transparent 62%); }
+.decouverte .eclat-paquet { animation: eclair 0.7s ease-out 0.15s; }
+.nom-paquet { display: flex; flex-direction: column; align-items: center; min-height: 2.6em; text-align: center; opacity: 0; transform: translateY(6px); transition: opacity 0.4s ease 0.45s, transform 0.4s ease 0.45s; }
+.nom-paquet strong { font: 700 clamp(13px, 3.6vw, 17px)/1.15 var(--titre); }
+.nom-paquet small { color: var(--cendre); font-style: italic; font-size: 13px; }
+.decouverte .nom-paquet { opacity: 1; transform: none; }
+.paquet-indice { margin: 0; color: var(--parchemin-2); font-style: italic; text-align: center; opacity: 0; transition: opacity 0.4s; }
+.paquet.pret .paquet-indice { opacity: 1; }
+.paquet-actions { display: flex; gap: 10px; justify-content: center; opacity: 0; transition: opacity 0.4s; }
+.paquet.pret .paquet-actions { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .flotteur, .aura, .decouverte .recto { animation: none; }
+  .carte-paquet { transform: none; }
+}
