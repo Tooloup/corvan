@@ -1067,8 +1067,9 @@ matchMedia("(max-width: 899px)").addEventListener?.("change", () => { if (etat.p
 const PAGE_UNIQUE = new Set(["Actions de combat"]);
 const surTelephone = () => matchMedia("(max-width: 899px)").matches;
 const pageUnique = (g, subs) => PAGE_UNIQUE.has(g) && subs.length > 1 && surTelephone();
-// les règles se lisent par leur titre : un bouton par règle, qui ouvre la carte
-const estRegle = (c) => (c.sous_onglet || "").startsWith("Règles · ");
+// les règles, actions de combat et activités d'exploration se lisent par leur titre : un bouton par carte, qui l'ouvre
+const EN_BOUTONS = new Set(["Actions de combat", "Activités d'exploration"]);
+const estRegle = (c) => (c.sous_onglet || "").startsWith("Règles · ") || EN_BOUTONS.has(c.sous_onglet);
 function boutonsRegles(cs) {
   return `<div class="boutons-regles">${cs.map((c) => {
     const vue = estApercue(c), cachee = estMJ() && estCachee(c), nouvelle = estNouvelle(c);
