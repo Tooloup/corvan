@@ -34,6 +34,9 @@ const DESTINATIONS = [
   { id: "lieux", court: "Lieux", libelle: "Lieux", sigle: "s-tour", texte: "Les lieux que vous avez découverts", cible: { rO: "Aventure", rS: "Lieux" } },
   { id: "pnj", court: "PNJ", libelle: "PNJ", sigle: "s-masque", texte: "Les personnages croisés en chemin", cible: { rO: "Aventure", rS: "Personnages" } },
 ];
+// aide de jeu visible par tous ; une règle de supplément ne l'est qu'une fois révélée par le MJ
+const estAide = (c) => c.acces === "aide" || (c.acces === "supplement" && (estMJ() || etat.revelees?.has(c.id)));
+const estCachee = (c) => c.acces === "supplement" && !etat.revelees?.has(c.id);
 // « Règles » regroupe tous les rayons « Règles · chapitre »
 const dansSous = (c, sous) => !sous || sous === "Tout" || (c.sous_onglet || "Divers") === sous || (sous === "Règles" && c.sous_onglet?.startsWith("Règles · "));
 
@@ -249,8 +252,8 @@ const donnees = {
   },
   async charger() {
     if (DEMO) return api.charger();
-    const [cartes, faces, reglages] = await Promise.all([toutLire("cartes"), toutLire("faces"), toutLire("reglages")]);
-    const r = { cartes, faces, reglages };
+    const [cartes, faces, reglages, revelations] = await Promise.all([toutLire("cartes"), toutLire("faces"), toutLire("reglages"), toutLire("revelations").catch(() => [])]);
+    const r = { cartes, faces, reglages, revelations };
     if (estMJ()) {
       [r.joueurs, r.mains, r.notes, r.vuesTous] = await Promise.all([toutLire("profils"), toutLire("mains"), toutLire("notes_mj").catch(() => []), toutLire("cartes_vues").catch(() => [])]);
     } else {
@@ -269,6 +272,13 @@ const donnees = {
   async scanner(id) {
     if (DEMO) return api.scanner(id);
     const { data, error } = await sb.rpc("scanner_carte", { p_carte: id });
+    if (error) throw error;
+    return data;
+  },
+  // le MJ révèle (ou recache) des règles de supplément à toute la table
+  async reveler(ids, reveler = true) {
+    if (DEMO) return api.reveler(ids, reveler);
+    const { data, error } = await sb.rpc("reveler_cartes", { p_cartes: ids, p_reveler: reveler });
     if (error) throw error;
     return data;
   },
@@ -323,12 +333,13 @@ const donnees = {
     if (DEMO) return api.deconnexion();
     await sb.auth.signOut();
   },
-  abonner(rappel, rappelVues) {
-    if (DEMO) return api.abonner(rappel, rappelVues);
+  abonner(rappel, rappelVues, rappelRev) {
+    if (DEMO) return api.abonner(rappel, rappelVues, rappelRev);
     const filtre = estMJ() ? {} : { filter: `joueur=eq.${etat.profil.id}` };
     sb.channel("mains-" + etat.profil.id)
       .on("postgres_changes", { event: "*", schema: "public", table: "mains", ...filtre }, (p) => rappel(p.eventType, p.new, p.old))
       .on("postgres_changes", { event: "*", schema: "public", table: "cartes_vues", ...filtre }, (p) => rappelVues(p.eventType, p.new, p.old))
+      .on("postgres_changes", { event: "*", schema: "public", table: "revelations" }, (p) => rappelRev(p.eventType, p.new, p.old))
       .subscribe();
   },
   async importer(cat, progression) {
@@ -436,6 +447,7 @@ async function entrer() {
     etat.faces = new Map();
     indexerFaces(d.faces);
     etat.reglages = Object.fromEntries((d.reglages || []).map((r) => [r.cle, r.valeur]));
+    etat.revelees = new Set((d.revelations || []).map((r) => r.carte_id));
     if (estMJ()) {
       etat.joueurs = d.joueurs.filter((j) => j.role !== "mj").sort((a, b) => a.nom.localeCompare(b.nom));
       etat.mains = new Map(etat.joueurs.map((j) => [j.id, new Map()]));
@@ -450,7 +462,7 @@ async function entrer() {
       const premier = ONGLETS_JOUEUR.find((o) => cartesOnglet(o.id).length);
       etat.onglet = premier?.id || "Aide de jeu";
     }
-    donnees.abonner(surChangement, surVue);
+    donnees.abonner(surChangement, surVue, surRevelation);
     rendre();
     garderHistorique();
     traiterScanEnAttente();
@@ -470,6 +482,7 @@ async function scanner(id) {
   let res;
   try { res = await donnees.scanner(id); } catch { return toast("Le scan n'a pas abouti. Vérifie ta connexion internet."); }
   if (res === "inconnue") return toast("Cette puce ne correspond à aucune carte.");
+  if (res === "cachee") return toast("Cette règle n'a pas encore été révélée par le MJ.");
   if (res === "groupe_foundry") return toast("Ton personnage est suivi par Foundry : tes cartes arrivent toutes seules.");
   if (res === "ajoutee" || res === "deja" || res === "vue" || res === "deja_vue") {
     if (!etat.cartes.has(id) || !etat.faces.has(id)) await recupererCarte(id);
@@ -478,7 +491,7 @@ async function scanner(id) {
   }
   const carte = etat.cartes.get(id);
   if (!carte) return;
-  if (!estMJ()) { etat.onglet = carte.acces === "aide" ? "Aide de jeu" : carte.onglet; etat.sous = "Tout"; }
+  if (!estMJ()) { etat.onglet = estAide(carte) ? "Aide de jeu" : carte.onglet; etat.sous = "Tout"; }
   rendre();
   ouvrirCarte(id, {
     mode: res === "ajoutee" || res === "vue" ? "drame" : "doux",
@@ -544,6 +557,28 @@ async function surVue(type, nouveau, ancien) {
   if (nouveau.source === "rendue" || nouveau.source === "nfc") return;
   if (neuve || type === "UPDATE") toast(etat.surHub ? "Le MJ te montre une carte. Touche le sceau pour la découvrir." : "Le MJ te montre une carte. Va sur l'accueil pour la découvrir.", 4200);
 }
+// le MJ révèle des règles de supplément (souvent tout un chapitre d'un coup : un seul message)
+let revelationsRecues = [], minuteurRevelations = null;
+async function surRevelation(type, nouveau, ancien) {
+  const id = (nouveau || ancien)?.carte_id;
+  if (!id) return;
+  if (type === "DELETE") {
+    etat.revelees.delete(id);
+    if (!estMJ()) { etat.cartes.delete(id); etat.faces.delete(id); }
+    return rendre();
+  }
+  etat.revelees.add(id);
+  if (estMJ()) return;
+  if (!etat.cartes.has(id) || !etat.faces.has(id)) await recupererCarte(id);
+  revelationsRecues.push(id);
+  clearTimeout(minuteurRevelations);
+  minuteurRevelations = setTimeout(() => {
+    const l = revelationsRecues; revelationsRecues = [];
+    rendre();
+    const c = etat.cartes.get(l[0]);
+    toast(l.length > 1 ? `Le MJ révèle ${l.length} nouvelles règles : regarde l'Aide de jeu.` : `Le MJ révèle une règle : « ${c?.nom ?? "nouvelle règle"} ».`, 4200);
+  }, 600);
+}
 const estApercue = (c) => !estMJ() && !etat.main.has(c.id) && etat.apercues?.has(c.id);
 
 // ---------------------------------------------------------------------
@@ -553,7 +588,7 @@ function cartesOnglet(onglet) {
   const res = [];
   for (const c of etat.cartes.values()) {
     const enMain = etat.main.has(c.id) || etat.apercues.has(c.id); // obtenues, et vues (grisées)
-    if (onglet === "Aide de jeu" ? c.acces === "aide" || (enMain && c.onglet === onglet) : enMain && c.onglet === onglet) res.push(c);
+    if (onglet === "Aide de jeu" ? estAide(c) || (enMain && c.onglet === onglet) : enMain && c.onglet === onglet) res.push(c);
   }
   return res.sort((a, b) => a.ordre - b.ordre);
 }
@@ -571,7 +606,7 @@ function rendre() {
     }).join(""));
   RACINE.innerHTML = `
     ${DEMO ? `<div class="bandeau-demo">${estMJ() ? "Démonstration MJ : les modifications ne sont pas enregistrées." : "Démonstration :"}
-      ${estMJ() ? "" : `<button class="lien" id="demo-scan">Simuler un scan NFC</button><button class="lien" id="demo-don">Simuler un don du MJ</button><button class="lien" id="demo-montre">Simuler « le MJ montre »</button>`}</div>` : ""}
+      ${estMJ() ? "" : `<button class="lien" id="demo-scan">Simuler un scan NFC</button><button class="lien" id="demo-don">Simuler un don du MJ</button><button class="lien" id="demo-montre">Simuler « le MJ montre »</button><button class="lien" id="demo-revele">Simuler une règle révélée</button>`}</div>` : ""}
     <div class="app">
       <header class="entete">
         <div class="entete-ligne">${avecRayon() ? `<button class="ouvre-rayon" id="ouvre-rayon" aria-label="Ouvrir les rayons">${icone("i-rayon")}</button>` : ""}<button class="vers-hub" id="vers-hub" aria-label="Revenir au carrefour">${sceau()}<h1>Le Corvan</h1></button><button class="qui" id="menu">${echap(nom)}${estMJ() ? " · MJ" : ""}</button></div>
@@ -599,6 +634,7 @@ function rendre() {
   $("#demo-scan")?.addEventListener("click", () => scanner(api.prochaineCarte("nfc")));
   $("#demo-don")?.addEventListener("click", () => api.donSimule());
   $("#demo-montre")?.addEventListener("click", () => api.montrerSimule());
+  $("#demo-revele")?.addEventListener("click", () => api.revelerSimule());
   rendreOutils();
   rendreContenu();
 }
@@ -607,7 +643,7 @@ function rendre() {
 //  Rayons latéraux : catégories (rayonnage) et moments de la partie
 // ---------------------------------------------------------------------
 const avecRayon = () => !etat.surHub && (!estMJ() || etat.vueMJ === "catalogue");
-const cartesVisibles = () => [...etat.cartes.values()].filter((c) => etat.main.has(c.id) || etat.apercues?.has(c.id) || c.acces === "aide");
+const cartesVisibles = () => [...etat.cartes.values()].filter((c) => etat.main.has(c.id) || etat.apercues?.has(c.id) || estAide(c));
 const baseRayon = () => (estMJ() ? [...etat.cartes.values()] : cartesVisibles());
 
 function selectionActuelle() {
@@ -786,8 +822,9 @@ function vignette(c, { qte } = {}) {
     ? `<img src="${urlImage(c.dos_commun, "t")}" alt="" loading="lazy">`
     : cle ? `<img src="${urlImage(cle, "t")}" alt="" loading="lazy" decoding="async">` : `<div class="dos-corvan">${sceau("")}</div>`;
   const vue = estApercue(c);
-  return `<button class="vignette${nouvelle ? " nouvelle" : ""}${vue ? " apercue" : ""}" data-carte="${c.id}" ${vue ? 'title="Vue, pas obtenue"' : ""}>
-    <span class="cadre">${image}${qte > 1 ? `<span class="qte">×${qte}</span>` : ""}${vue ? `<span class="marque-vue">Vue</span>` : ""}</span>
+  const cachee = estMJ() && estCachee(c);
+  return `<button class="vignette${nouvelle ? " nouvelle" : ""}${vue ? " apercue" : ""}${cachee ? " cachee" : ""}" data-carte="${c.id}" ${vue ? 'title="Vue, pas obtenue"' : cachee ? 'title="Supplément : pas encore révélée aux joueurs"' : ""}>
+    <span class="cadre">${image}${qte > 1 ? `<span class="qte">×${qte}</span>` : ""}${vue ? `<span class="marque-vue">Vue</span>` : ""}${cachee ? `<span class="marque-vue cachee">Cachée</span>` : ""}</span>
     <span class="nom">${cache ? "Carte non révélée" : echap(c.nom)}</span>
   </button>`;
 }
@@ -1610,7 +1647,7 @@ function indexNoms() {
   for (const c of etat.cartes.values()) {
     const k = plat(c.nom).replace(/’/g, "'");
     const deja = m.get(k);
-    if (!deja || (deja.acces !== "aide" && c.acces === "aide")) m.set(k, c);
+    if (!deja || (!estAide(deja) && estAide(c))) m.set(k, c);
   }
   etat.indexNoms = { m, taille: etat.cartes.size };
   return m;
@@ -2087,6 +2124,8 @@ function rendrePanneauMJ(v) {
     <div class="detenteurs">${detenteurs.length ? `Dans la main de : ${detenteurs.map((j) =>
       `${echap(j.personnage || j.nom)} ×${etat.mains.get(j.id).get(c.id)} <button class="lien" data-retirer="${j.id}">retirer</button>`).join(" · ")}` : "Aucun joueur ne l'a."}</div>
     ${c.acces === "aide" ? `<p class="detenteurs">Aide de jeu : tous les joueurs la voient déjà.</p>` : ""}
+    ${c.acces === "supplement" ? `<div class="ligne"><span class="detenteurs" style="flex:1">${estCachee(c) ? "Règle de supplément : <strong>cachée</strong> aux joueurs." : "Règle de supplément : <strong>révélée</strong> à tous les joueurs."}</span>
+      <button class="bouton${estCachee(c) ? "" : " discret"}" id="reveler">${estCachee(c) ? "Révéler aux joueurs" : "Cacher à nouveau"}</button></div>` : ""}
     ${avecPaquets() ? `<p class="detenteurs paquets">Paquet présentiel : ${c.paquet_presentiel ? `${c.paquet_presentiel} exemplaire${c.paquet_presentiel > 1 ? "s" : ""}, ${distribues(c)} distribué${distribues(c) > 1 ? "s" : ""}${c.paquet_detail ? ` (${echap(c.paquet_detail)})` : ""}` : "absente"}. Paquet Foundry : ${c.paquet_foundry ? "oui" : "absente"}.</p>` : ""}
     <div class="ligne"><input id="lien-puce" value="${lien}" readonly aria-label="Lien à écrire sur la puce" style="flex:1;min-width:0">
       <button class="bouton discret" id="copier">Copier</button>
@@ -2102,6 +2141,15 @@ function rendrePanneauMJ(v) {
     v.faces = facesDe(c, { versionMJ: v.versionMJ });
     afficherPage(v, 0);
     toast(`Dos ${e.target.value} utilisé pour ${c.scenario}.`);
+  });
+  $("#reveler", p)?.addEventListener("click", async () => {
+    const reveler = estCachee(c);
+    try {
+      await donnees.reveler([c.id], reveler);
+      reveler ? etat.revelees.add(c.id) : etat.revelees.delete(c.id);
+      toast(reveler ? `« ${c.nom} » est révélée à tous les joueurs.` : `« ${c.nom} » est de nouveau cachée.`);
+      rendrePanneauMJ(v);
+    } catch (e) { console.error(e); toast("Le changement n'a pas pu être enregistré."); }
   });
   $("#montrer", p).addEventListener("click", async () => {
     const id = $("#montrer-a", p).value;
@@ -2208,6 +2256,20 @@ function rendreReglages(zone) {
       <progress id="progres" value="0" max="1" hidden></progress>
       <p id="resultat-import"></p>
     </section>
+    ${(() => {
+      const sup = [...etat.cartes.values()].filter((c) => c.acces === "supplement");
+      if (!sup.length) return "";
+      const parSous = new Map();
+      for (const c of sup) { const k = c.sous_onglet || "Divers"; if (!parSous.has(k)) parSous.set(k, []); parSous.get(k).push(c); }
+      return `<section class="encart">
+        <h3>Règles des suppléments</h3>
+        <p>Ces cartes d'aide de jeu viennent d'un supplément : les joueurs ne les voient pas tant que tu ne les as pas révélées. Une carte se révèle aussi seule depuis sa fiche.</p>
+        ${[...parSous].sort((a, b) => a[0].localeCompare(b[0], "fr")).map(([k, cs]) => { const n = cs.filter((c) => !estCachee(c)).length; return `<div class="ligne ligne-sup">
+          <span>${echap(k.replace(/^Règles · /, "Règles : "))} <small>${n} sur ${cs.length} révélée${n > 1 ? "s" : ""}</small></span>
+          <span><button class="bouton discret" data-reveler="${echap(k)}" ${n === cs.length ? "disabled" : ""}>Tout révéler</button>
+          <button class="bouton discret" data-cacher="${echap(k)}" ${n ? "" : "disabled"}>Tout cacher</button></span></div>`; }).join("")}
+      </section>`;
+    })()}
     <section class="encart">
       <h3>Lecteurs NFC de la table</h3>
       <p>Transforme un téléphone Android (Chrome) en lecteur posé sur la table : chaque carte qu'on y passe est aussitôt <strong>montrée</strong> ou <strong>donnée</strong>, sans toucher l'écran. Un téléphone par lecteur.</p>
@@ -2224,6 +2286,16 @@ function rendreReglages(zone) {
     <p class="groupe-titre">${etat.cartes.size} cartes au catalogue.</p>`;
   brancherCaseReveal(zone);
   zone.querySelectorAll("[data-lecteur]").forEach((b) => b.addEventListener("click", () => ouvrirLecteur(b.dataset.lecteur)));
+  zone.querySelectorAll("[data-reveler], [data-cacher]").forEach((b) => b.addEventListener("click", async () => {
+    const reveler = !!b.dataset.reveler, k = b.dataset.reveler || b.dataset.cacher;
+    const ids = [...etat.cartes.values()].filter((c) => c.acces === "supplement" && (c.sous_onglet || "Divers") === k).map((c) => c.id);
+    try {
+      await donnees.reveler(ids, reveler);
+      ids.forEach((id) => (reveler ? etat.revelees.add(id) : etat.revelees.delete(id)));
+      toast(reveler ? `${ids.length} règles révélées aux joueurs.` : `${ids.length} règles de nouveau cachées.`);
+      rendreReglages(zone);
+    } catch (e) { console.error(e); toast("Le changement n'a pas pu être enregistré."); }
+  }));
   zone.querySelectorAll("[data-dos]").forEach((s) => s.addEventListener("change", async () => {
     await donnees.reglage("dos:" + s.dataset.dos, s.value);
     toast(`Dos ${s.value} pour ${s.dataset.dos}.`);
@@ -2321,7 +2393,7 @@ async function ouvrirLecteur(mode) {
     }
   }
   $("#lecteur-simuler", f)?.addEventListener("click", () => {
-    const tas = [...etat.cartes.values()].filter((c) => c.acces !== "aide");
+    const tas = [...etat.cartes.values()].filter((c) => !estAide(c));
     traiter(tas[Math.floor(Math.random() * tas.length)].id);
   });
 
@@ -2365,6 +2437,8 @@ function creerApiDemo() {
   ];
   const mainAlice = new Map();
   const vuesAlice = new Map();
+  const revelees = new Set();
+  let rappelRev = () => {};
   let rappelVues = () => {};
   const charge = async () => base || (base = await (await fetch("demo/donnees.json")).json());
   const parNom = (n) => base.cartes.find((c) => c.nom === n)?.id;
@@ -2388,7 +2462,7 @@ function creerApiDemo() {
     profil: async () => profil,
     async charger() {
       await charge();
-      const visibles = profil.role === "mj" ? base.cartes : base.cartes.filter((c) => c.acces === "aide" || mainAlice.has(c.id) || vuesAlice.has(c.id));
+      const visibles = profil.role === "mj" ? base.cartes : base.cartes.filter((c) => c.acces === "aide" || revelees.has(c.id) || mainAlice.has(c.id) || vuesAlice.has(c.id));
       const ids = new Set(visibles.map((c) => c.id));
       return {
         cartes: visibles,
@@ -2398,6 +2472,7 @@ function creerApiDemo() {
         joueurs,
         mains: [...mainAlice.values()].map((m) => ({ joueur: "demo-alice", carte_id: m.carte_id, quantite: m.quantite })),
         vuesJoueur: [...vuesAlice.values()],
+        revelations: [...revelees].map((id) => ({ carte_id: id })),
         vuesTous: [...vuesAlice.values()].map((v) => ({ ...v, joueur: "demo-alice" })),
       };
     },
@@ -2406,6 +2481,7 @@ function creerApiDemo() {
       const c = base.cartes.find((x) => x.id === id);
       if (!c) return "inconnue";
       if (c.acces === "aide") return "aide";
+      if (c.acces === "supplement") return revelees.has(id) ? "aide" : "cachee";
       if (profil.role === "mj") return "mj";
       if (mainAlice.has(id)) return "deja";
       if (c.au_scan === "voir") {
@@ -2465,6 +2541,13 @@ function creerApiDemo() {
     },
     async equiper(ids, portes) { ids.forEach((id, i) => { const m = mainAlice.get(id); if (m) m.porte = portes[i] || null; }); },
     async reprendre(joueur, ids) { if (joueur === "demo-alice") ids.forEach((id) => mainAlice.delete(id)); },
-    abonner(r, rv) { rappel = r; rappelVues = rv || (() => {}); },
+    abonner(r, rv, rr) { rappel = r; rappelVues = rv || (() => {}); rappelRev = rr || (() => {}); },
+    async reveler(ids, oui) { let n = 0; for (const id of ids) { if (oui ? !revelees.has(id) : revelees.has(id)) n++; oui ? revelees.add(id) : revelees.delete(id); } return n; },
+    revelerSimule() {
+      const c = base.cartes.find((x) => x.acces === "supplement" && !revelees.has(x.id));
+      if (!c) return toast("Toutes les règles du supplément sont déjà révélées.");
+      toast("Le MJ révèle une règle…", 1500);
+      setTimeout(() => { revelees.add(c.id); rappelRev("INSERT", { carte_id: c.id }, null); }, 1200);
+    },
   };
 }

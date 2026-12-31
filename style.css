@@ -872,3 +872,8 @@ button.ligne-case:hover { border-color: var(--or); }
 .lecteur-historique { margin: 0; padding-left: 20px; color: var(--cendre); font-size: 15px; max-height: 160px; overflow: auto; }
 @media (prefers-reduced-motion: reduce) { .lecteur-onde, .lecteur-carte.arrive { animation: none; } }
 .toast { pointer-events: none; }
+/* règles de supplément pas encore révélées (vue du MJ) */
+.vignette.cachee .cadre img { opacity: 0.55; }
+.marque-vue.cachee { border-color: var(--sang-vif); color: #f0b3a8; }
+.ligne-sup { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--tourbe-3); }
+.ligne-sup small { color: var(--cendre); margin-left: 6px; }
