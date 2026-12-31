@@ -11,7 +11,6 @@ const ONGLETS_JOUEUR = [
   { id: "Inventaire", icone: "i-sac" },
   { id: "Aventure", icone: "i-carte" },
   { id: "Aide de jeu", icone: "i-livre" },
-  { id: "Bibliothèque", icone: "s-livre", court: "Livres" },
 ];
 // raccourcis « en partie » : chaque moment rassemble des rayons de plusieurs onglets
 const MOMENTS = [
@@ -44,7 +43,6 @@ const dansSous = (c, sous) => !sous || sous === "Tout" || (c.sous_onglet || "Div
 const ONGLETS_MJ = [
   { id: "catalogue", libelle: "Catalogue", icone: "i-paquet" },
   { id: "joueurs", libelle: "Joueurs", icone: "i-gens" },
-  { id: "bibliotheque", libelle: "Livres", icone: "s-livre" },
   { id: "reglages", libelle: "Réglages", icone: "i-roue" },
 ];
 
@@ -134,6 +132,7 @@ addEventListener("popstate", () => {
   if (vueOuverte) { if (!revenirPile(vueOuverte)) fermerCarte(); return remettre(); }
   if (etat.liseuse && !etat.liseuse.fini) { etat.liseuse.fermer(); return remettre(); }
   if (etat.selection) { arreterSelection(); return remettre(); }
+  if (enBibliotheque()) { fermerPdfs(); return remettre(); }
   if (!etat.surHub && estMJ() && etat.vueMJ === "catalogue" && etat.sousMJ?.sg) { etat.sousMJ = null; rendreContenu(); scrollTo({ top: 0 }); return remettre(); }
   if (!etat.surHub && estMJ() && etat.vueMJ === "catalogue" && etat.filtreMJ.sous) { etat.filtreMJ.sous = ""; rendre(); scrollTo({ top: 0 }); return remettre(); }
   if (!etat.surHub && etat.groupe?.ctx === contexteVue() && etat.groupe.sg) { etat.groupe = { ...etat.groupe, sg: null }; rendreContenu(); scrollTo({ top: 0 }); return remettre(); }
@@ -682,8 +681,20 @@ function rendre() {
 // ---------------------------------------------------------------------
 //  Rayons latéraux : catégories (rayonnage) et moments de la partie
 // ---------------------------------------------------------------------
-const enBibliotheque = () => (estMJ() ? etat.vueMJ === "bibliotheque" : etat.onglet === "Bibliothèque");
-const avecRayon = () => !etat.surHub && !enBibliotheque() && (!estMJ() || etat.vueMJ === "catalogue");
+// les PDF se rangent dans « Règles », derrière une tuile « PDFs »
+const dansRegles = () => (estMJ() ? etat.vueMJ === "catalogue" && etat.filtreMJ.sous === "Règles" : etat.onglet === "Aide de jeu" && etat.sous === "Règles" && !etat.moment && !etat.poupee);
+const cleRegles = () => (estMJ() ? `mj|${etat.filtreMJ.onglet}|${etat.filtreMJ.moment}` : contexteVue());
+const enBibliotheque = () => !etat.surHub && dansRegles() && etat.pdfs === cleRegles();
+const ouvrirPdfs = () => { etat.pdfs = cleRegles(); etat.groupe = null; rendre(); scrollTo({ top: 0 }); };
+const fermerPdfs = () => { etat.pdfs = null; rendre(); scrollTo({ top: 0 }); };
+function tuilePdfs() {
+  const n = etat.documents?.length;
+  return `<button class="tuile-groupe tuile-pdfs" data-pdfs>
+      <span class="tuile-pile"><span class="dos-corvan">${icone("s-livre")}</span></span>
+      <span class="tuile-texte"><strong>PDFs</strong><span>${n ? `${n} livre${n > 1 ? "s" : ""}` : "Livres et scénarios"}</span></span>
+    </button>`;
+}
+const avecRayon = () => !etat.surHub && (!estMJ() || etat.vueMJ === "catalogue");
 const cartesVisibles = () => [...etat.cartes.values()].filter((c) => etat.main.has(c.id) || etat.apercues?.has(c.id) || estAide(c));
 const baseRayon = () => (estMJ() ? [...etat.cartes.values()] : cartesVisibles());
 
@@ -1011,7 +1022,7 @@ function brancherVignettes(zone) {
 const contexteVue = () => (estMJ() ? `mj|${etat.filtreMJ.onglet}|${etat.filtreMJ.moment}` : `${etat.onglet}|${etat.sous}|${etat.moment || ""}`);
 const groupeOuvert = () => (etat.groupe?.ctx === contexteVue() ? etat.groupe.g : null);
 const libelleGroupe = (g) => g.replace(/^Règles · /, "");
-function tuilesGroupes(groupes, { sous = null } = {}) {
+function tuilesGroupes(groupes, { sous = null, pdfs = false } = {}) {
   // les chapitres de règles, mêlés à d'autres catégories, se rangent derrière un seul bouton « Règles »
   const regles = groupes.filter(([g]) => g.startsWith("Règles · "));
   if (!sous && !estMJ() && regles.length && regles.length < groupes.length) {
@@ -1027,7 +1038,7 @@ function tuilesGroupes(groupes, { sous = null } = {}) {
       <span class="tuile-texte"><strong>${echap(libelleGroupe(g))}</strong><span>${rayon ? `${regles.length} chapitres, ` : ""}${cs.length} carte${cs.length > 1 ? "s" : ""}</span></span>
       ${nouvelles ? `<span class="pastille" aria-label="${nouvelles} à révéler">${nouvelles}</span>` : ""}
     </button>`;
-  }).join("")}</div>`;
+  }).join("")}${pdfs ? tuilePdfs() : ""}</div>`;
 }
 // grille complète si une seule catégorie ou une recherche en cours ; sinon les boutons, ou la catégorie choisie
 // Sous-catégories d'une catégorie : par scénario s'il y en a plusieurs (Lieux, PNJ, Créatures…), sinon par sous-catégorie (Magie, Marchandises…)
@@ -1051,9 +1062,9 @@ function afficherGroupes(groupes, { titreNiveau = "h2" } = {}) {
   }
   const ouvert = groupeOuvert();
   // une seule catégorie : on passe directement à ses sous-catégories
-  const unique = groupes.length === 1;
+  const unique = groupes.length === 1 && !dansRegles();
   const choisi = unique ? groupes[0] : ouvert && groupes.find(([g]) => g === ouvert);
-  if (!choisi) return tuilesGroupes(groupes);
+  if (!choisi) return tuilesGroupes(groupes, { pdfs: dansRegles() });
   const [g, cs] = choisi;
   const subs = sousGroupes(cs);
   const sg = etat.groupe?.ctx === contexteVue() && (unique || etat.groupe.g === g) ? etat.groupe.sg : null;
@@ -1078,6 +1089,7 @@ function brancherGroupes(zone) {
   $("#toutes-categories", zone)?.addEventListener("click", () => { etat.groupe = null; rendreContenu(); scrollTo({ top: 0 }); });
   $("#retour-sous", zone)?.addEventListener("click", () => { etat.groupe = etat.groupe ? { ...etat.groupe, sg: null } : null; rendreContenu(); scrollTo({ top: 0 }); });
   zone.querySelectorAll("[data-vers-sous]").forEach((b) => b.addEventListener("click", () => { etat.sous = b.dataset.versSous; etat.groupe = null; rendre(); scrollTo({ top: 0 }); }));
+  zone.querySelectorAll("[data-pdfs]").forEach((b) => b.addEventListener("click", ouvrirPdfs));
 }
 
 function rendreContenu() {
@@ -1093,6 +1105,11 @@ function rendreContenu() {
   if (etat.poupee) return rendrePoupee(zone);
   if (etat.moment) return rendreMoment(zone);
   let liste = filtrerRecherche(cartesOnglet(etat.onglet));
+  if (dansRegles() && !etat.recherche.trim() && !liste.some((c) => dansSous(c, "Règles"))) {
+    zone.innerHTML = `<div class="tuiles-groupes">${tuilePdfs()}</div>`;
+    brancherGroupes(zone);
+    return;
+  }
   if (!liste.length) {
     zone.innerHTML = etat.recherche
       ? `<p class="vide"><strong>Aucune carte trouvée</strong>Essaie un autre mot.</p>`
@@ -2116,7 +2133,8 @@ function rendreCatalogue(zone) {
     const chap = new Map();
     for (const c of liste) { const g = c.sous_onglet || "Divers"; if (!chap.has(g)) chap.set(g, []); chap.get(g).push(c); }
     if (chap.size > 1) {
-      zone.innerHTML = titre + `<p class="groupe-titre">${liste.length} cartes, ${chap.size} catégories</p>` + tuilesGroupes([...chap]);
+      zone.innerHTML = titre + `<p class="groupe-titre">${liste.length} cartes, ${chap.size} catégories</p>` + tuilesGroupes([...chap], { pdfs: f.sous === "Règles" });
+      zone.querySelectorAll("[data-pdfs]").forEach((b) => b.addEventListener("click", ouvrirPdfs));
       zone.querySelectorAll("[data-groupe]").forEach((b) => b.addEventListener("click", () => { f.sous = b.dataset.groupe; etat.limite = 150; rendre(); scrollTo({ top: 0 }); }));
       $("#toutes-categories", zone)?.addEventListener("click", () => { f.sous = ""; etat.sousMJ = null; etat.limite = 150; rendre(); scrollTo({ top: 0 }); });
       return;
@@ -2388,27 +2406,32 @@ async function rendreBibliotheque(zone) {
     try { etat.documents = await donnees.documents(); }
     catch (e) {
       console.error(e);
-      zone.innerHTML = `<p class="vide"><strong>Bibliothèque indisponible</strong>${estMJ() ? "Vérifie que <code>10_bibliotheque.sql</code> a bien été lancé dans Supabase." : "Réessaie dans un instant."}</p>`;
+      zone.innerHTML = `<div class="ligne-groupe"><button class="bouton-selection" id="retour-pdfs">← Règles</button></div><p class="vide"><strong>PDFs indisponibles</strong>${estMJ() ? "Vérifie que <code>10_bibliotheque.sql</code> a bien été lancé dans Supabase." : "Réessaie dans un instant."}</p>`;
+      $("#retour-pdfs", zone)?.addEventListener("click", fermerPdfs);
       return;
     }
     if (!enBibliotheque()) return;
   }
   const docs = etat.documents;
+  const entete = `<div class="ligne-groupe"><button class="bouton-selection" id="retour-pdfs">← Règles</button><h2 class="groupe-titre">PDFs</h2></div>`;
+  const brancherRetour = () => $("#retour-pdfs", zone)?.addEventListener("click", fermerPdfs);
   if (!docs.length) {
-    zone.innerHTML = `<p class="vide"><strong>Aucun livre pour l'instant</strong>Le MJ peut t'ouvrir des livres depuis sa bibliothèque.</p>`;
+    zone.innerHTML = entete + `<p class="vide"><strong>Aucun livre pour l'instant</strong>Le MJ peut t'ouvrir des livres.</p>`;
+    brancherRetour();
     return;
   }
   const dossiers = new Map();
   for (const d of docs) { if (!dossiers.has(d.dossier)) dossiers.set(d.dossier, []); dossiers.get(d.dossier).push(d); }
   const mo = (o) => (o ? `${o >= 1e6 ? (o / 1e6).toFixed(o >= 1e7 ? 0 : 1).replace(".", ",") + " Mo" : Math.max(1, Math.round(o / 1e3)) + " Ko"}` : "");
   const derniere = (d) => { try { return +localStorage.getItem(`corvan-pdf-${d.id}`) || 0; } catch { return 0; } };
-  zone.innerHTML = `${estMJ() ? `<p class="aide-groupes">Les joueurs ne voient que les livres marqués « Ouvert aux joueurs ». Les PDF restent dans ton compartiment privé : chaque lecture passe par un lien valable une heure.</p>` : ""}
+  zone.innerHTML = `${entete}${estMJ() ? `<p class="aide-groupes">Les joueurs ne voient que les livres marqués « Ouvert aux joueurs ». Les PDF restent dans ton compartiment privé : chaque lecture passe par un lien valable une heure.</p>` : ""}
     ${[...dossiers].map(([dos, l]) => `<section class="rayon-livres"><h2 class="groupe-titre">${echap(dos)}</h2>
       <ul class="livres">${l.map((d) => `<li class="livre">
         <button class="livre-ouvrir" data-doc="${d.id}">${icone("s-livre")}<span><strong>${echap(d.titre)}</strong>
           <small>${[mo(d.octets), derniere(d) > 1 ? `reprendre page ${derniere(d)}` : ""].filter(Boolean).join(" · ")}</small></span></button>
         ${estMJ() ? `<label class="case livre-acces"><input type="checkbox" data-acces="${d.id}" ${d.acces === "joueurs" ? "checked" : ""}> Ouvert aux joueurs</label>` : ""}
       </li>`).join("")}</ul></section>`).join("")}`;
+  brancherRetour();
   zone.querySelectorAll("[data-doc]").forEach((b) => b.addEventListener("click", () => ouvrirLivre(docs.find((d) => d.id === b.dataset.doc))));
   zone.querySelectorAll("[data-acces]").forEach((c) => c.addEventListener("change", async () => {
     const d = docs.find((x) => x.id === c.dataset.acces);

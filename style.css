@@ -915,3 +915,4 @@ button.ligne-case:hover { border-color: var(--or); }
 .liseuse-etat { margin: 20vh auto 0; color: var(--parchemin-2); text-align: center; max-width: 40ch; }
 .liseuse-etat.mauvais { color: #ef8a78; }
 @media (max-width: 600px) { .liseuse-barre { flex-wrap: wrap; } .liseuse-titre { flex-basis: calc(100% - 50px); order: -1; } }
+.tuile-pdfs .dos-corvan svg { width: 44%; height: auto; color: var(--or-clair); }
