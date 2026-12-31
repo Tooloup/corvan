@@ -129,6 +129,7 @@ addEventListener("popstate", () => {
   if (vueOuverte) { if (!revenirPile(vueOuverte)) fermerCarte(); return remettre(); }
   if (etat.selection) { arreterSelection(); return remettre(); }
   if (!etat.surHub && estMJ() && etat.vueMJ === "catalogue" && etat.filtreMJ.sous) { etat.filtreMJ.sous = ""; rendre(); scrollTo({ top: 0 }); return remettre(); }
+  if (!etat.surHub && etat.groupe?.ctx === contexteVue() && etat.groupe.sg) { etat.groupe = { ...etat.groupe, sg: null }; rendreContenu(); scrollTo({ top: 0 }); return remettre(); }
   if (!etat.surHub && groupeOuvert()) { etat.groupe = null; rendreContenu(); scrollTo({ top: 0 }); return remettre(); }
   if (!etat.surHub) { etat.surHub = true; etat.poupee = false; etat.moment = null; rendre(); scrollTo({ top: 0 }); return remettre(); }
   if (!confirmerSortie()) { sortieVoulue = true; return history.back(); }
@@ -932,10 +933,10 @@ function brancherVignettes(zone) {
 const contexteVue = () => (estMJ() ? `mj|${etat.filtreMJ.onglet}|${etat.filtreMJ.moment}` : `${etat.onglet}|${etat.sous}|${etat.moment || ""}`);
 const groupeOuvert = () => (etat.groupe?.ctx === contexteVue() ? etat.groupe.g : null);
 const libelleGroupe = (g) => g.replace(/^Règles · /, "");
-function tuilesGroupes(groupes) {
+function tuilesGroupes(groupes, { sous = null } = {}) {
   // les chapitres de règles, mêlés à d'autres catégories, se rangent derrière un seul bouton « Règles »
   const regles = groupes.filter(([g]) => g.startsWith("Règles · "));
-  if (!estMJ() && regles.length && regles.length < groupes.length) {
+  if (!sous && !estMJ() && regles.length && regles.length < groupes.length) {
     const i = groupes.indexOf(regles[0]);
     groupes = groupes.filter(([g]) => !g.startsWith("Règles · "));
     groupes.splice(i, 0, ["Règles", regles.flatMap(([, cs]) => cs), true]);
@@ -943,7 +944,7 @@ function tuilesGroupes(groupes) {
   return `<div class="tuiles-groupes">${groupes.map(([g, cs, rayon]) => {
     const imgs = cs.slice(0, 3).map(vignetteDe).filter(Boolean);
     const nouvelles = cs.filter(estNouvelle).length;
-    return `<button class="tuile-groupe" ${rayon ? `data-vers-sous="${echap(g)}"` : `data-groupe="${echap(g)}"`}>
+    return `<button class="tuile-groupe" ${sous ? `data-sous-groupe="${echap(g)}" data-dans="${echap(sous)}"` : rayon ? `data-vers-sous="${echap(g)}"` : `data-groupe="${echap(g)}"`}>
       <span class="tuile-pile">${imgs.map((k, i) => `<img src="${urlImage(k, "t")}" alt="" loading="lazy" style="--i:${i};--n:${imgs.length}">`).join("") || `<span class="dos-corvan">${sceau("")}</span>`}</span>
       <span class="tuile-texte"><strong>${echap(libelleGroupe(g))}</strong><span>${rayon ? `${regles.length} chapitres, ` : ""}${cs.length} carte${cs.length > 1 ? "s" : ""}</span></span>
       ${nouvelles ? `<span class="pastille" aria-label="${nouvelles} à révéler">${nouvelles}</span>` : ""}
@@ -951,24 +952,53 @@ function tuilesGroupes(groupes) {
   }).join("")}</div>`;
 }
 // grille complète si une seule catégorie ou une recherche en cours ; sinon les boutons, ou la catégorie choisie
-function afficherGroupes(groupes, { titreNiveau = "h2" } = {}) {
-  const ouvert = groupeOuvert();
-  const choisi = ouvert && groupes.find(([g]) => g === ouvert);
-  if (choisi) {
-    const [g, cs] = choisi;
-    return `<div class="ligne-groupe"><button class="bouton-selection" id="toutes-categories">← Toutes les catégories</button><${titreNiveau} class="groupe-titre">${echap(libelleGroupe(g))}</${titreNiveau}></div>
-      <div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`;
+// Sous-catégories d'une catégorie : par scénario s'il y en a plusieurs (Lieux, PNJ, Créatures…), sinon par sous-catégorie (Magie, Marchandises…)
+const sansNumero = (t) => (t || "").replace(/^\d+\s*-\s*/, "");
+function sousGroupes(cs) {
+  const cles = [
+    (c) => c.scenario || sansNumero(c.categorie) || "Divers",
+    (c) => c.sous_categorie || "Divers",
+  ];
+  for (const cle of cles) {
+    const m = new Map();
+    for (const c of cs) { const k = cle(c); if (!m.has(k)) m.set(k, []); m.get(k).push(c); }
+    if (m.size > 1 && m.size < cs.length) return [...m];
   }
-  if (groupes.length > 1 && !etat.recherche.trim()) return tuilesGroupes(groupes);
-  return groupes.map(([g, cs]) => `${groupes.length > 1 ? `<${titreNiveau} class="groupe-titre">${echap(g.replace(/^Règles · /, "Règles : "))}</${titreNiveau}>` : ""}
-     <div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`).join("");
+  return [];
+}
+const grille = (cs) => `<div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`;
+function afficherGroupes(groupes, { titreNiveau = "h2" } = {}) {
+  if (etat.recherche.trim()) {
+    return groupes.map(([g, cs]) => `${groupes.length > 1 ? `<${titreNiveau} class="groupe-titre">${echap(g.replace(/^Règles · /, "Règles : "))}</${titreNiveau}>` : ""}${grille(cs)}`).join("");
+  }
+  const ouvert = groupeOuvert();
+  // une seule catégorie : on passe directement à ses sous-catégories
+  const unique = groupes.length === 1;
+  const choisi = unique ? groupes[0] : ouvert && groupes.find(([g]) => g === ouvert);
+  if (!choisi) return tuilesGroupes(groupes);
+  const [g, cs] = choisi;
+  const subs = sousGroupes(cs);
+  const sg = etat.groupe?.ctx === contexteVue() && (unique || etat.groupe.g === g) ? etat.groupe.sg : null;
+  const sousChoisi = sg && subs.find(([x]) => x === sg);
+  const retour = (id, texte) => `<button class="bouton-selection" id="${id}">← ${texte}</button>`;
+  if (sousChoisi) {
+    return `<div class="ligne-groupe">${retour("retour-sous", unique ? "Toutes les catégories" : libelleGroupe(g))}<${titreNiveau} class="groupe-titre">${echap(sousChoisi[0])}</${titreNiveau}></div>${grille(sousChoisi[1])}`;
+  }
+  const entete = unique ? "" : `<div class="ligne-groupe">${retour("toutes-categories", "Toutes les catégories")}<${titreNiveau} class="groupe-titre">${echap(libelleGroupe(g))}</${titreNiveau}></div>`;
+  if (subs.length > 1) return entete + tuilesGroupes(subs, { sous: g });
+  return entete + grille(cs);
 }
 function brancherGroupes(zone) {
   zone.querySelectorAll("[data-groupe]").forEach((b) => b.addEventListener("click", () => {
     etat.groupe = { ctx: contexteVue(), g: b.dataset.groupe };
     rendreContenu(); scrollTo({ top: 0 });
   }));
+  zone.querySelectorAll("[data-sous-groupe]").forEach((b) => b.addEventListener("click", () => {
+    etat.groupe = { ctx: contexteVue(), g: b.dataset.dans, sg: b.dataset.sousGroupe };
+    rendreContenu(); scrollTo({ top: 0 });
+  }));
   $("#toutes-categories", zone)?.addEventListener("click", () => { etat.groupe = null; rendreContenu(); scrollTo({ top: 0 }); });
+  $("#retour-sous", zone)?.addEventListener("click", () => { etat.groupe = etat.groupe ? { ...etat.groupe, sg: null } : null; rendreContenu(); scrollTo({ top: 0 }); });
   zone.querySelectorAll("[data-vers-sous]").forEach((b) => b.addEventListener("click", () => { etat.sous = b.dataset.versSous; etat.groupe = null; rendre(); scrollTo({ top: 0 }); }));
 }
 
@@ -993,7 +1023,7 @@ function rendreContenu() {
   liste = liste.filter((c) => dansSous(c, etat.sous));
   const groupes = new Map();
   for (const c of liste) {
-    const g = etat.onglet === "Aventure" && c.scenario ? `${c.scenario} — ${c.sous_onglet}` : (c.sous_onglet || "Divers");
+    const g = c.sous_onglet || "Divers"; // les scénarios forment ensuite les sous-catégories
     if (!groupes.has(g)) groupes.set(g, []);
     groupes.get(g).push(c);
   }
