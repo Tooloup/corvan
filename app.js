@@ -1022,7 +1022,7 @@ function brancherVignettes(zone) {
 const contexteVue = () => (estMJ() ? `mj|${etat.filtreMJ.onglet}|${etat.filtreMJ.moment}` : `${etat.onglet}|${etat.sous}|${etat.moment || ""}`);
 const groupeOuvert = () => (etat.groupe?.ctx === contexteVue() ? etat.groupe.g : null);
 const libelleGroupe = (g) => g.replace(/^Règles · /, "");
-function tuilesGroupes(groupes, { sous = null, pdfs = false } = {}) {
+function tuilesGroupes(groupes, { sous = null, pdfs = false, compact = false } = {}) {
   // les chapitres de règles, mêlés à d'autres catégories, se rangent derrière un seul bouton « Règles »
   const regles = groupes.filter(([g]) => g.startsWith("Règles · "));
   if (!sous && !estMJ() && regles.length && regles.length < groupes.length) {
@@ -1030,10 +1030,12 @@ function tuilesGroupes(groupes, { sous = null, pdfs = false } = {}) {
     groupes = groupes.filter(([g]) => !g.startsWith("Règles · "));
     groupes.splice(i, 0, ["Règles", regles.flatMap(([, cs]) => cs), true]);
   }
-  return `<div class="tuiles-groupes">${groupes.map(([g, cs, rayon]) => {
+  // dans « En combat », « En voyage »… la tuile Règles ouvre ses chapitres sur place ; dans un onglet, elle mène au rayon Règles
+  const surPlace = !!etat.moment;
+  return `<div class="tuiles-groupes${compact ? " compactes" : ""}">${groupes.map(([g, cs, rayon]) => {
     const imgs = cs.slice(0, 3).map(vignetteDe).filter(Boolean);
     const nouvelles = cs.filter(estNouvelle).length;
-    return `<button class="tuile-groupe" ${sous ? `data-sous-groupe="${echap(g)}" data-dans="${echap(sous)}"` : rayon ? `data-vers-sous="${echap(g)}"` : `data-groupe="${echap(g)}"`}>
+    return `<button class="tuile-groupe" ${sous ? `data-sous-groupe="${echap(g)}" data-dans="${echap(sous)}"` : rayon && !surPlace ? `data-vers-sous="${echap(g)}"` : `data-groupe="${echap(g)}"`}>
       <span class="tuile-pile">${imgs.map((k, i) => `<img src="${urlImage(k, "t")}" alt="" loading="lazy" style="--i:${i};--n:${imgs.length}">`).join("") || `<span class="dos-corvan">${sceau("")}</span>`}</span>
       <span class="tuile-texte"><strong>${echap(libelleGroupe(g))}</strong><span>${rayon ? `${regles.length} chapitres, ` : ""}${cs.length} carte${cs.length > 1 ? "s" : ""}</span></span>
       ${nouvelles ? `<span class="pastille" aria-label="${nouvelles} à révéler">${nouvelles}</span>` : ""}
@@ -1061,20 +1063,10 @@ function sousGroupes(cs) {
   return [];
 }
 matchMedia("(max-width: 899px)").addEventListener?.("change", () => { if (etat.profil && !etat.surHub) rendreContenu(); });
-// sur téléphone, les actions de combat tiennent sur une seule page : une liste compacte par moment du combat
+// sur téléphone, les sous-catégories des actions de combat tiennent sur un seul écran : des tuiles plus petites
 const PAGE_UNIQUE = new Set(["Actions de combat"]);
 const surTelephone = () => matchMedia("(max-width: 899px)").matches;
 const pageUnique = (g, subs) => PAGE_UNIQUE.has(g) && subs.length > 1 && surTelephone();
-function listeCompacte(subs) {
-  return subs.map(([sg, cs]) => `<section class="bloc-compact"><h3 class="groupe-titre">${echap(sg)}</h3>
-    <div class="liste-compacte">${cs.map((c) => {
-      const cle = vignetteDe(c);
-      const vue = estApercue(c), cachee = estMJ() && estCachee(c), nouvelle = estNouvelle(c);
-      return `<button class="ligne-carte${vue ? " apercue" : ""}${cachee ? " cachee" : ""}${nouvelle ? " nouvelle" : ""}" data-carte="${c.id}">
-        ${cle && !(nouvelle && c.dos_commun) ? `<img src="${urlImage(cle, "t")}" alt="" loading="lazy" decoding="async">` : `<span class="mini-dos">${sceau("")}</span>`}
-        <span>${nouvelle && c.dos_commun ? "Carte non révélée" : echap(c.nom)}</span></button>`;
-    }).join("")}</div></section>`).join("");
-}
 const grille = (cs) => `<div class="grille">${cs.map((c) => vignette(c, { qte: etat.main.get(c.id)?.quantite })).join("")}</div>`;
 function afficherGroupes(groupes, { titreNiveau = "h2" } = {}) {
   if (etat.recherche.trim()) {
@@ -1083,10 +1075,15 @@ function afficherGroupes(groupes, { titreNiveau = "h2" } = {}) {
   const ouvert = groupeOuvert();
   // une seule catégorie : on passe directement à ses sous-catégories
   const unique = groupes.length === 1 && !dansRegles();
-  const choisi = unique ? groupes[0] : ouvert && groupes.find(([g]) => g === ouvert);
+  let choisi = unique ? groupes[0] : ouvert && groupes.find(([g]) => g === ouvert);
+  if (!choisi && ouvert === "Règles") {
+    // la tuile qui regroupe les chapitres de règles : un bouton par chapitre
+    const chapitres = groupes.filter(([x]) => x.startsWith("Règles · "));
+    if (chapitres.length) choisi = ["Règles", chapitres.flatMap(([, l]) => l), chapitres.map(([x, l]) => [libelleGroupe(x), l])];
+  }
   if (!choisi) return tuilesGroupes(groupes, { pdfs: dansRegles() });
   const [g, cs] = choisi;
-  const subs = sousGroupes(cs);
+  const subs = choisi[2] || sousGroupes(cs);
   const sg = etat.groupe?.ctx === contexteVue() && (unique || etat.groupe.g === g) ? etat.groupe.sg : null;
   const sousChoisi = sg && subs.find(([x]) => x === sg);
   const retour = (id, texte) => `<button class="bouton-selection" id="${id}">← ${texte}</button>`;
@@ -1094,8 +1091,7 @@ function afficherGroupes(groupes, { titreNiveau = "h2" } = {}) {
     return `<div class="ligne-groupe">${retour("retour-sous", unique ? "Toutes les catégories" : libelleGroupe(g))}<${titreNiveau} class="groupe-titre">${echap(sousChoisi[0])}</${titreNiveau}></div>${grille(sousChoisi[1])}`;
   }
   const entete = unique ? "" : `<div class="ligne-groupe">${retour("toutes-categories", "Toutes les catégories")}<${titreNiveau} class="groupe-titre">${echap(libelleGroupe(g))}</${titreNiveau}></div>`;
-  if (pageUnique(g, subs)) return entete + listeCompacte(subs);
-  if (subs.length > 1) return entete + tuilesGroupes(subs, { sous: g });
+  if (subs.length > 1) return entete + tuilesGroupes(subs, { sous: g, compact: pageUnique(g, subs) });
   return entete + grille(cs);
 }
 function brancherGroupes(zone) {
@@ -2165,14 +2161,8 @@ function rendreCatalogue(zone) {
     const cle = `${f.onglet}|${f.moment}|${f.sous}`;
     const sg = etat.sousMJ?.cle === cle ? etat.sousMJ.sg : null;
     const choisi = sg && subs.find(([x]) => x === sg);
-    if (pageUnique(f.sous, subs)) {
-      zone.innerHTML = titre + listeCompacte(subs);
-      brancherVignettes(zone);
-      $("#toutes-categories", zone)?.addEventListener("click", () => { f.sous = ""; etat.sousMJ = null; etat.limite = 150; rendre(); scrollTo({ top: 0 }); });
-      return;
-    }
     if (subs.length > 1 && !choisi) {
-      zone.innerHTML = titre + `<p class="groupe-titre">${liste.length} cartes</p>` + tuilesGroupes(subs, { sous: f.sous });
+      zone.innerHTML = titre + `<p class="groupe-titre">${liste.length} cartes</p>` + tuilesGroupes(subs, { sous: f.sous, compact: pageUnique(f.sous, subs) });
       zone.querySelectorAll("[data-sous-groupe]").forEach((b) => b.addEventListener("click", () => { etat.sousMJ = { cle, sg: b.dataset.sousGroupe }; etat.limite = 150; rendreContenu(); scrollTo({ top: 0 }); }));
       $("#toutes-categories", zone)?.addEventListener("click", () => { f.sous = ""; etat.sousMJ = null; etat.limite = 150; rendre(); scrollTo({ top: 0 }); });
       return;
