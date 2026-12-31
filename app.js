@@ -1493,11 +1493,43 @@ function dispositionPaquet(n) {
   const rangs = Math.ceil(n / cols);
   const ratio = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ratio-carte")) || 0.7;
   // titre, consigne et boutons (environ 180 px), plus le nom sous chaque rangée de cartes
-  const h = innerHeight - 180 - rangs * 52 - (rangs - 1) * 26;
+  const h = innerHeight - 250 - rangs * (large ? 60 : 84) - (rangs - 1) * 30;
   const parLargeur = (Math.min(l, 1400) - 32 - (cols - 1) * 18) / cols;
   const parHauteur = (h / rangs) * ratio;
   return { cols, largeur: Math.max(70, Math.min(parLargeur, parHauteur, n === 1 ? 340 : 260)) };
 }
+// petits sons de jeu, synthétisés (aucun fichier à charger) ; coupables, et le choix est retenu
+let audioPaquet = null;
+const sonPaquetActif = () => { try { return localStorage.getItem("corvan-son-paquet") !== "non"; } catch { return true; } };
+function sonPaquet(quoi) {
+  if (!sonPaquetActif()) return;
+  try {
+    audioPaquet ||= new (window.AudioContext || window.webkitAudioContext)();
+    const ac = audioPaquet, t = ac.currentTime;
+    if (ac.state === "suspended") ac.resume();
+    const ton = (f, debut, duree, vol = 0.12, type = "sine", f2 = f) => {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, t + debut); o.frequency.exponentialRampToValueAtTime(f2, t + debut + duree);
+      g.gain.setValueAtTime(0.0001, t + debut); g.gain.exponentialRampToValueAtTime(vol, t + debut + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + debut + duree);
+      o.connect(g).connect(ac.destination); o.start(t + debut); o.stop(t + debut + duree + 0.05);
+    };
+    const souffle = (debut, duree, vol, de, vers) => {
+      const n = ac.sampleRate * duree, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
+      for (let k = 0; k < n; k++) d[k] = Math.random() * 2 - 1;
+      const src = ac.createBufferSource(), filtre = ac.createBiquadFilter(), g = ac.createGain();
+      src.buffer = b; filtre.type = "bandpass"; filtre.Q.value = 1.2;
+      filtre.frequency.setValueAtTime(de, t + debut); filtre.frequency.exponentialRampToValueAtTime(vers, t + debut + duree);
+      g.gain.setValueAtTime(0.0001, t + debut); g.gain.exponentialRampToValueAtTime(vol, t + debut + duree * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + debut + duree);
+      src.connect(filtre).connect(g).connect(ac.destination); src.start(t + debut);
+    };
+    if (quoi === "charge") { souffle(0, 0.9, 0.18, 200, 1400); ton(70, 0, 0.9, 0.08, "triangle", 120); }
+    if (quoi === "eclat") { souffle(0, 0.5, 0.35, 2400, 300); ton(90, 0, 0.6, 0.25, "sine", 40); ton(880, 0.05, 0.6, 0.05, "triangle", 1320); }
+    if (quoi === "or") { ton(660, 0, 0.5, 0.1, "triangle"); ton(990, 0.08, 0.7, 0.09, "triangle"); ton(1320, 0.16, 0.9, 0.06, "sine"); souffle(0, 0.35, 0.08, 3000, 6000); }
+    if (quoi === "argent") { ton(520, 0, 0.45, 0.08, "sine"); ton(780, 0.07, 0.6, 0.06, "sine"); }
+    if (quoi === "survol") ton(1200, 0, 0.12, 0.025, "sine", 1500);
+  } catch { /* pas de son : la découverte continue */ }
+}
+
 async function ouvrirPaquet(ids) {
   fermerPaquet(true);
   const cartes = ids.map((id) => etat.cartes.get(id)).filter(Boolean);
@@ -1511,34 +1543,56 @@ async function ouvrirPaquet(ids) {
   f.setAttribute("aria-modal", "true");
   f.setAttribute("aria-label", n > 1 ? `${n} cartes à découvrir` : "Une carte à découvrir");
   const { cols, largeur } = dispositionPaquet(n);
+  const donnees = cartes.filter((c) => etat.main.has(c.id)).length;
   f.innerHTML = `
+    <div class="paquet-plateau" aria-hidden="true"><span class="anneau a1"></span><span class="anneau a2"></span><span class="anneau a3"></span></div>
     <canvas class="braises" aria-hidden="true"></canvas>
-    <p class="paquet-titre">${titrePaquet(cartes)}</p>
+    <button class="paquet-son" aria-pressed="${sonPaquetActif()}" aria-label="Son">${icone(sonPaquetActif() ? "i-son" : "i-muet")}</button>
+    <header class="paquet-bandeau">
+      <span class="ruban"><span class="paquet-titre">${titrePaquet(cartes)}</span></span>
+      <span class="paquet-legende">${donnees ? `<span class="puce-gemme or"></span> confiée${donnees > 1 ? "s" : ""} : ${donnees}` : ""}${donnees && donnees < n ? "<span class=\"sep\"></span>" : ""}${donnees < n ? `<span class="puce-gemme argent"></span> montrée${n - donnees > 1 ? "s" : ""} : ${n - donnees}` : ""}</span>
+    </header>
     <div class="paquet-sceau" aria-hidden="true">${sceau()}</div>
     <div class="paquet-cartes" style="--cols:${cols};--l:${largeur.toFixed(0)}px">
       ${cartes.map((c, i) => {
         const cle = vignetteDe(c);
         const donnee = etat.main.has(c.id);
-        const a = (Math.random() * 6 - 3).toFixed(1);
+        const a = (Math.random() * 4 - 2).toFixed(1);
         return `<button class="carte-paquet ${donnee ? "donnee" : "montree"}" data-i="${i}" style="--i:${i};--a:${a}deg;--d:${(Math.random() * -3).toFixed(2)}s" aria-label="Carte cachée ${i + 1} sur ${n} : touche pour la découvrir">
-          <span class="flotteur"><span class="aura"></span>
-            <span class="recto">${cle ? `<img src="${urlImage(cle, "c")}" alt="" draggable="false">` : `<span class="dos-corvan">${sceau("")}</span>`}</span>
+          <span class="flotteur">
+            <span class="aura"></span><span class="rayons"></span>
+            <span class="recto">
+              ${cle ? `<img src="${urlImage(cle, "c")}" alt="" draggable="false">` : `<span class="dos-corvan">${sceau("")}</span>`}
+              <span class="cadre-cache"><span class="coin c1"></span><span class="coin c2"></span><span class="coin c3"></span><span class="coin c4"></span>${sceau("sigle-cache")}</span>
+            </span>
+            <span class="gemme"></span>
             <span class="eclat-paquet"></span>
           </span>
-          <span class="nom-paquet"><strong>${echap(c.nom)}</strong><small>${donnee ? "Dans ton inventaire" : "Vue, pas obtenue"}</small></span>
+          <span class="nom-paquet"><strong><span class="puce-gemme ${donnee ? "or" : "argent"}"></span> ${echap(c.nom)}</strong><small>${donnee ? "Obtenue" : "Vue seulement"}</small></span>
         </button>`;
       }).join("")}
     </div>
-    <p class="paquet-indice">${n > 1 ? "Touche une carte pour la découvrir" : "Touche la carte pour la découvrir"}</p>
-    <div class="paquet-actions"><button class="bouton discret" id="paquet-tout">${n > 1 ? "Tout découvrir" : "Découvrir"}</button><button class="bouton" id="paquet-fin" hidden>Terminer</button></div>`;
+    <footer class="paquet-pied">
+      <span class="paquet-compte" aria-live="polite"><b>0</b> / ${n}</span>
+      <p class="paquet-indice">${n > 1 ? "Touche une carte pour la découvrir" : "Touche la carte pour la découvrir"}</p>
+      <div class="paquet-actions"><button class="bouton-jeu secondaire" id="paquet-tout">${n > 1 ? "Tout découvrir" : "Découvrir"}</button><button class="bouton-jeu" id="paquet-fin" hidden>Terminer</button></div>
+    </footer>`;
   document.body.appendChild(f);
   document.body.classList.add("carte-ouverte");
   p.f = f;
   const boutons = [...f.querySelectorAll(".carte-paquet")];
+  $(".paquet-son", f).addEventListener("click", (e) => {
+    const oui = !sonPaquetActif();
+    try { localStorage.setItem("corvan-son-paquet", oui ? "oui" : "non"); } catch { /* */ }
+    e.currentTarget.setAttribute("aria-pressed", oui);
+    e.currentTarget.innerHTML = icone(oui ? "i-son" : "i-muet");
+  });
   const maj = () => {
     const toutes = p.decouvertes.size === n;
+    $(".paquet-compte b", f).textContent = p.decouvertes.size;
     $("#paquet-tout", f).hidden = toutes;
     $("#paquet-fin", f).hidden = !toutes;
+    f.classList.toggle("fini", toutes);
     $(".paquet-indice", f).textContent = toutes
       ? (n > 1 ? "Touche une carte pour la lire en grand" : "Touche la carte pour la lire en grand")
       : n - p.decouvertes.size > 1 ? `Encore ${n - p.decouvertes.size} cartes à découvrir` : "Encore une carte à découvrir";
@@ -1548,8 +1602,10 @@ async function ouvrirPaquet(ids) {
     const i = +b.dataset.i, c = cartes[i];
     if (p.decouvertes.has(i) || b.classList.contains("en-cours")) return;
     b.classList.add("en-cours");
-    if (!MOUVEMENT_REDUIT && !rapide) { b.classList.add("tremble-paquet"); await attendre(420); b.classList.remove("tremble-paquet"); }
+    const or = etat.main.has(c.id);
+    if (!MOUVEMENT_REDUIT && !rapide) { b.classList.add("tremble-paquet"); await attendre(380); b.classList.remove("tremble-paquet"); }
     b.classList.add("decouverte");
+    sonPaquet(or ? "or" : "argent");
     b.setAttribute("aria-label", `${c.nom} : touche pour la lire en grand`);
     if (!MOUVEMENT_REDUIT) {
       const cv = document.createElement("canvas");
@@ -1561,17 +1617,20 @@ async function ouvrirPaquet(ids) {
     p.decouvertes.add(i);
     b.classList.remove("en-cours");
     if (!etat.vues.has(c.id)) marquerVue(c.id);
-    navigator.vibrate?.(etat.main.has(c.id) ? [20, 40, 30] : 15);
+    navigator.vibrate?.(or ? [20, 40, 30] : 15);
     maj();
   }
-  boutons.forEach((b) => b.addEventListener("click", () => {
-    if (!f.classList.contains("pret")) return;
-    const i = +b.dataset.i;
-    if (p.decouvertes.has(i)) ouvrirCarte(cartes[i].id, { mode: "doux", liste: p.ids });
-    else decouvrir(b);
-  }));
+  boutons.forEach((b) => {
+    b.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse" && f.classList.contains("pret") && !p.decouvertes.has(+b.dataset.i)) sonPaquet("survol"); });
+    b.addEventListener("click", () => {
+      if (!f.classList.contains("pret")) return;
+      const i = +b.dataset.i;
+      if (p.decouvertes.has(i)) ouvrirCarte(cartes[i].id, { mode: "doux", liste: p.ids });
+      else decouvrir(b);
+    });
+  });
   $("#paquet-tout", f).addEventListener("click", async () => {
-    for (const b of boutons) { if (!paquetOuvert || paquetOuvert !== p) return; if (!p.decouvertes.has(+b.dataset.i)) { decouvrir(b, true); await attendre(MOUVEMENT_REDUIT ? 0 : 230); } }
+    for (const b of boutons) { if (paquetOuvert !== p) return; if (!p.decouvertes.has(+b.dataset.i)) { decouvrir(b, true); await attendre(MOUVEMENT_REDUIT ? 0 : 260); } }
   });
   $("#paquet-fin", f).addEventListener("click", () => fermerPaquet());
   // le sceau tremble, se brise, et les cartes s'envolent depuis le centre
@@ -1579,9 +1638,9 @@ async function ouvrirPaquet(ids) {
   if (MOUVEMENT_REDUIT) { f.classList.add("eclate", "pret"); return; }
   await attendre(250);
   f.classList.add("charge");
+  sonPaquet("charge");
   await attendre(900);
   if (paquetOuvert !== p) return;
-  // chaque carte part du sceau
   const centre = f.querySelector(".paquet-sceau").getBoundingClientRect();
   for (const b of boutons) {
     const r = b.querySelector(".recto").getBoundingClientRect();
@@ -1589,6 +1648,7 @@ async function ouvrirPaquet(ids) {
     b.style.setProperty("--dy", `${(centre.top + centre.height / 2 - (r.top + r.height / 2)).toFixed(0)}px`);
   }
   f.classList.add("eclate");
+  sonPaquet("eclat");
   braises(f.querySelector("canvas.braises"), f.querySelector(".paquet-sceau"));
   navigator.vibrate?.(35);
   await attendre(600 + n * 90);
