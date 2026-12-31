@@ -626,10 +626,10 @@ function afficherNotifCadeau() {
   requestAnimationFrame(() => b.classList.add("visible"));
   navigator.vibrate?.([30, 60, 30]);
   b.addEventListener("click", ouvrirDepuisNotif);
-  // glisser vers le haut pour l'écarter
+  // glisser vers le bas pour l'écarter
   let y0 = null;
   b.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; }, { passive: true });
-  b.addEventListener("touchmove", (e) => { if (y0 !== null && e.touches[0].clientY - y0 < -30) { y0 = null; b.classList.remove("visible"); setTimeout(() => b.remove(), 300); } }, { passive: true });
+  b.addEventListener("touchmove", (e) => { if (y0 !== null && e.touches[0].clientY - y0 > 30) { y0 = null; b.classList.remove("visible"); setTimeout(() => b.remove(), 300); } }, { passive: true });
   setTimeout(() => { if (b.isConnected) { b.classList.remove("visible"); setTimeout(() => b.remove(), 300); } }, 9000);
 }
 async function notifTelephone(titre, corps) {
@@ -1706,6 +1706,7 @@ async function ouvrirPaquet(ids) {
   // le sceau tremble, se brise, et les cartes s'envolent depuis le centre
   requestAnimationFrame(() => f.classList.add("ouvert"));
   if (MOUVEMENT_REDUIT) { f.classList.add("eclate", "pret"); return; }
+  demanderGyroscope();
   await attendre(250);
   f.classList.add("charge");
   sonPaquet("charge");
@@ -1725,11 +1726,14 @@ async function ouvrirPaquet(ids) {
   if (paquetOuvert !== p) return;
   f.classList.add("pret");
   boutons[0]?.focus({ preventScroll: true });
+  // les cartes suivent l'inclinaison du téléphone, comme dans la vue d'une carte
+  brancherGyroscope(p, f, () => false, () => paquetOuvert === p);
 }
 function fermerPaquet(immediat = false) {
   const p = paquetOuvert;
   if (!p) return;
   paquetOuvert = null;
+  p.arreterGyro?.();
   if (!vueOuverte) document.body.classList.remove("carte-ouverte");
   if (immediat) { p.f.remove(); return; }
   p.f.classList.remove("ouvert");
@@ -2233,7 +2237,7 @@ function demanderGyroscope() {
   } else etat.gyro = !!D;
 }
 
-function brancherGyroscope(v, incl, doigtPose) {
+function brancherGyroscope(v, incl, doigtPose, actif = () => vueOuverte === v) {
   if (!TACTILE || MOUVEMENT_REDUIT || !window.DeviceOrientationEvent || etat.gyro === false) return;
   let base = null, cible = { x: 0, y: 0 }, actuel = { x: 0, y: 0 }, anim = 0, recu = false;
   const borne = (n, m) => Math.max(-m, Math.min(m, n));
@@ -2255,7 +2259,7 @@ function brancherGyroscope(v, incl, doigtPose) {
   };
   const pas = () => {
     anim = 0;
-    if (vueOuverte !== v || doigtPose()) return;
+    if (!actif() || doigtPose()) return;
     actuel.x += (cible.x - actuel.x) * 0.18;
     actuel.y += (cible.y - actuel.y) * 0.18;
     incl.style.setProperty("--rx", `${(-actuel.x * 18).toFixed(2)}deg`);

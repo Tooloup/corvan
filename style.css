@@ -1111,7 +1111,7 @@ button.ligne-case:hover { border-color: var(--or); }
 }
 
 /* ---------- Notification d'une carte confiée ou montrée ---------- */
-.notif-cadeau { position: fixed; z-index: 35; left: 50%; top: calc(10px + env(safe-area-inset-top)); width: min(94vw, 440px); translate: -50% -140%;
+.notif-cadeau { position: fixed; z-index: 35; left: 50%; bottom: calc(var(--barre) + 12px + env(safe-area-inset-bottom)); width: min(94vw, 440px); translate: -50% calc(100% + var(--barre) + 40px);
   display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 10px; border-radius: 14px; cursor: pointer; text-align: left; font: inherit; color: var(--parchemin);
   background: linear-gradient(180deg, rgba(48, 22, 18, 0.98), rgba(26, 14, 12, 0.98)); border: 1px solid rgba(224, 183, 92, 0.6);
   box-shadow: 0 0 0 3px rgba(10, 6, 5, 0.7), 0 12px 30px rgba(0, 0, 0, 0.7), 0 0 24px rgba(192, 50, 42, 0.35);
@@ -1127,3 +1127,8 @@ button.ligne-case:hover { border-color: var(--or); }
 .notif-nombre { flex: none; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 999px; display: grid; place-items: center;
   background: var(--sang-vif); color: #fff; font: 700 14px var(--titre); box-shadow: 0 0 10px rgba(192, 50, 42, 0.8); }
 @media (prefers-reduced-motion: reduce) { .notif-logo { animation: none; } .notif-cadeau { transition: none; } }
+
+/* inclinaison du téléphone dans le paquet : chaque carte pivote, un reflet glisse sur sa surface */
+.paquet.gyro.pret .carte-paquet { transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform 0.12s linear; }
+.paquet.gyro .recto::before { content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; pointer-events: none; mix-blend-mode: soft-light;
+  background: radial-gradient(circle at var(--gx, 50%) var(--gy, 35%), rgba(255, 245, 225, 0.9), transparent 55%); opacity: var(--go, 0.25); }
